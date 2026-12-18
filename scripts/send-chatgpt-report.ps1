@@ -200,7 +200,7 @@ function Get-ChatGPTUploadBusyIndicators {
         foreach ($node in $nodes) {
             try {
                 $name = [string]$node.Current.Name
-                if ($name -match "(?i)(uploading|upload in progress|processing attachment|processing file|جاري الرفع|جارٍ الرفع|تحميل الملف|رفع الملف)") {
+                if ($name -match "(?i)(uploading|upload in progress|processing attachment|processing file)") {
                     $busy += $name
                 }
             } catch {}
