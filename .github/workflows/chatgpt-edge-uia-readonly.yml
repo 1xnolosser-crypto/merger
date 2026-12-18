@@ -1,0 +1,110 @@
+name: Read-only ChatGPT Edge UIA inspection
+
+on:
+  push:
+    branches:
+      - fix/chatgpt-upload-aware-send
+    paths:
+      - ".github/workflows/chatgpt-edge-uia-readonly.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect-edge-ui:
+    runs-on: [self-hosted, vyrox-bridge-host]
+    timeout-minutes: 2
+    steps:
+      - name: Inspect visible Edge ChatGPT accessibility controls (read-only)
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+
+          $edge = @(Get-Process msedge -ErrorAction SilentlyContinue |
+            Where-Object { $_.MainWindowHandle -ne 0 })
+          if ($edge.Count -eq 0) {
+            Write-Output 'EDGE_VISIBLE_WINDOW_COUNT=0'
+            Write-Output 'INSPECTION=INCONCLUSIVE_NO_VISIBLE_EDGE_WINDOW'
+            exit 0
+          }
+
+          $chatgptRoots = @()
+          foreach ($process in $edge) {
+            try {
+              $root = [System.Windows.Automation.AutomationElement]::FromHandle(
+                [IntPtr]$process.MainWindowHandle
+              )
+              if ($root -and ([string]$root.Current.Name -match '(?i)chatgpt')) {
+                $chatgptRoots += $root
+              }
+            } catch {}
+          }
+
+          Write-Output ("EDGE_VISIBLE_WINDOW_COUNT=" + $edge.Count)
+          Write-Output ("CHATGPT_WINDOW_COUNT=" + $chatgptRoots.Count)
+
+          if ($chatgptRoots.Count -eq 0) {
+            Write-Output 'INSPECTION=INCONCLUSIVE_CHATGPT_NOT_ACTIVE_IN_EDGE_WINDOW_TITLE'
+            exit 0
+          }
+
+          $all = @()
+          foreach ($root in $chatgptRoots) {
+            try {
+              $nodes = $root.FindAll(
+                [System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.Condition]::TrueCondition
+              )
+              foreach ($node in $nodes) { $all += $node }
+            } catch {}
+          }
+
+          $composer = @($all | Where-Object {
+            try { $_.Current.AutomationId -eq 'prompt-textarea' } catch { $false }
+          })
+          $send = @($all | Where-Object {
+            try {
+              $_.Current.AutomationId -eq 'send-button' -or
+              ($_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+               $_.Current.Name -match '(?i)^(send|send message|send prompt)$')
+            } catch { $false }
+          })
+          $progress = @($all | Where-Object {
+            try {
+              $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ProgressBar -and
+              -not $_.Current.IsOffscreen
+            } catch { $false }
+          })
+          $labels = @($all | Where-Object {
+            try {
+              -not $_.Current.IsOffscreen -and
+              ([string]$_.Current.Name -match '(?i)(upload|attach|file|processing|send|message|prompt|progress|remove|cancel)')
+            } catch { $false }
+          })
+
+          Write-Output ("COMPOSER_PROMPT_TEXTAREA_COUNT=" + $composer.Count)
+          Write-Output ("SEND_BUTTON_MATCH_COUNT=" + $send.Count)
+          foreach ($button in $send) {
+            try {
+              Write-Output ("SEND_BUTTON_ENABLED=" + [bool]$button.Current.IsEnabled)
+              Write-Output ("SEND_BUTTON_AUTOMATION_ID=" + [string]$button.Current.AutomationId)
+              Write-Output ("SEND_BUTTON_ACCESSIBLE_NAME=" + [string]$button.Current.Name)
+            } catch {}
+          }
+          Write-Output ("VISIBLE_PROGRESS_BAR_COUNT=" + $progress.Count)
+          Write-Output ("RELEVANT_ACCESSIBILITY_LABEL_COUNT=" + $labels.Count)
+          foreach ($item in ($labels | Select-Object -First 60)) {
+            try {
+              $name = [string]$item.Current.Name
+              if (-not [string]::IsNullOrWhiteSpace($name)) {
+                Write-Output ("UIA_LABEL=" + $name.Substring(0, [Math]::Min(120, $name.Length)))
+              }
+              if ($item.Current.AutomationId) {
+                Write-Output ("UIA_AUTOMATION_ID=" + [string]$item.Current.AutomationId)
+              }
+            } catch {}
+          }
+          Write-Output 'INSPECTION=READ_ONLY_COMPLETE'

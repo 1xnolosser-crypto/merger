@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
     [string]$Report,
-    [int]$WaitSeconds = 25,
+    [int]$WaitSeconds = 120,
     [int]$MaxTabsPerWindow = 30
 )
 
@@ -141,6 +141,114 @@ function Get-ChatGPTComposer {
     }
 }
 
+
+
+function Get-ChatGPTSendButton {
+    param([System.Windows.Automation.AutomationElement]$Root)
+    if (-not $Root) { return $null }
+    try {
+        $idCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, "send-button"
+        )
+        $found = $Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $idCondition)
+        if ($found -and -not $found.Current.IsOffscreen) { return $found }
+    } catch {}
+    try {
+        $buttonCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::Button
+        )
+        $buttons = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonCondition)
+        foreach ($button in $buttons) {
+            try {
+                $name = [string]$button.Current.Name
+                $automationId = [string]$button.Current.AutomationId
+                if ($automationId -eq "send-button" -or
+                    ($name -match "(?i)^(send|send message|send prompt)$" -and
+                     $name -notmatch "(?i)voice|mic|dictat")) {
+                    if (-not $button.Current.IsOffscreen) { return $button }
+                }
+            } catch {}
+        }
+    } catch {}
+    return $null
+}
+
+function Get-ChatGPTUploadBusyIndicators {
+    param([System.Windows.Automation.AutomationElement]$Root)
+    $busy = @()
+    if (-not $Root) { return $busy }
+    try {
+        $progressCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::ProgressBar
+        )
+        $progressBars = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $progressCondition)
+        foreach ($item in $progressBars) {
+            try {
+                if (-not $item.Current.IsOffscreen) {
+                    $name = [string]$item.Current.Name
+                    if ([string]::IsNullOrWhiteSpace($name)) { $name = "visible progress bar" }
+                    $busy += $name
+                }
+            } catch {}
+        }
+    } catch {}
+    try {
+        $nodes = $Root.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+            [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($node in $nodes) {
+            try {
+                $name = [string]$node.Current.Name
+                if ($name -match "(?i)(uploading|upload in progress|processing attachment|processing file)") {
+                    $busy += $name
+                }
+            } catch {}
+        }
+    } catch {}
+    return @($busy | Select-Object -Unique)
+}
+
+function Wait-ForChatGPTComposerReady {
+    param(
+        [System.Windows.Automation.AutomationElement]$Root,
+        [int]$TimeoutSeconds = 120
+    )
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $readySamples = 0
+    $lastReason = "Send button has not become enabled."
+    while ((Get-Date) -lt $deadline) {
+        $button = Get-ChatGPTSendButton -Root $Root
+        $busy = @(Get-ChatGPTUploadBusyIndicators -Root $Root)
+        $enabled = $false
+        if ($button) {
+            try { $enabled = [bool]$button.Current.IsEnabled } catch {}
+        }
+        if (-not $button) {
+            $lastReason = "Accessible ChatGPT send button was not found."
+            $readySamples = 0
+        } elseif (-not $enabled) {
+            $lastReason = "ChatGPT send button is disabled; composer may still be processing."
+            $readySamples = 0
+        } elseif ($busy.Count -gt 0) {
+            $lastReason = "ChatGPT reports active upload/processing: " + ($busy -join "; ")
+            $readySamples = 0
+        } else {
+            $readySamples++
+            if ($readySamples -ge 3) {
+                return [pscustomobject]@{
+                    Ready = $true
+                    Reason = "Send button enabled and no accessible upload/progress indicator is active."
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    return [pscustomobject]@{
+        Ready = $false
+        Reason = "Timed out after $TimeoutSeconds seconds. Last observed state: $lastReason"
+    }
+}
 
 function Get-ChatGPTTabItems {
     param([System.Windows.Automation.AutomationElement]$Root)
@@ -299,6 +407,11 @@ try {
         throw "CHATGPT_SEND_ABORTED: Pasted text could not be verified in the composer. Enter was not pressed."
     }
 
+    $readyState = Wait-ForChatGPTComposerReady -Root $target -TimeoutSeconds $WaitSeconds
+    if (-not $readyState.Ready) {
+        throw ("CHATGPT_SEND_ABORTED: " + $readyState.Reason + " Enter was not pressed; the report remains unsent.")
+    }
+
     if ([BridgeNative.WindowApi]::GetForegroundWindowHandle() -ne $targetWindow.Handle -or
         [BridgeNative.WindowApi]::GetTitle($targetWindow.Handle) -notmatch "(?i)chatgpt") {
         throw "CHATGPT_SEND_ABORTED: ChatGPT lost foreground focus before submission. Enter was not pressed."
@@ -320,7 +433,7 @@ try {
         if($composerEmpty -and $messageVisible) { $confirmed=$true; break }
     }
     if(-not $confirmed) {
-        throw "CHATGPT_SEND_ABORTED: Paste was verified, but the sent message was not confirmed in the conversation. Status is uncertain; no success marker emitted."
+        throw "CHATGPT_SEND_UNCONFIRMED: Paste was verified, but the sent message was not confirmed in the conversation. Status is uncertain; no retry is safe."
     }
 
     "CHATGPT_MESSAGE_SUBMITTED"

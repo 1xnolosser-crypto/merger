@@ -1,0 +1,151 @@
+name: ChatGPT sender Windows PowerShell validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/send-chatgpt-report.ps1"
+      - ".github/workflows/chatgpt-sender-validation.yml"
+      - ".github/workflows/chatgpt-edge-uia-readonly.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-sender:
+    runs-on: windows-2022
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v4
+      - name: Parse sender with Windows PowerShell 5.1 and verify safety gates
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts/send-chatgpt-report.ps1'
+          if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw 'ChatGPT sender script is missing.'
+          }
+
+          $tokens = $null
+          $parseErrors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            $path, [ref]$tokens, [ref]$parseErrors
+          )
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Error $_.ToString() }
+            throw 'Windows PowerShell 5.1 syntax validation failed.'
+          }
+
+          $source = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+          $required = @(
+            'function Wait-ForChatGPTComposerReady',
+            'Get-ChatGPTSendButton',
+            'Get-ChatGPTUploadBusyIndicators',
+            'CHATGPT_SEND_ABORTED',
+            'CHATGPT_SEND_UNCONFIRMED',
+            'Wait-ForChatGPTComposerReady -Root $target -TimeoutSeconds $WaitSeconds',
+            '$ws.SendKeys("{ENTER}")',
+            'CHATGPT_MESSAGE_SUBMITTED'
+          )
+          foreach ($marker in $required) {
+            if (-not $source.Contains($marker)) {
+              throw "Required sender safety marker missing: $marker"
+            }
+          }
+
+          $waitIndex = $source.IndexOf('Wait-ForChatGPTComposerReady -Root $target -TimeoutSeconds $WaitSeconds')
+          $enterIndex = $source.IndexOf('$ws.SendKeys("{ENTER}")', $waitIndex)
+          if ($waitIndex -lt 0 -or $enterIndex -lt 0 -or $waitIndex -ge $enterIndex) {
+            throw 'Readiness gate must occur before Enter submission.'
+          }
+
+          Write-Host 'PASS: Windows PowerShell 5.1 parser.'
+          Write-Host 'PASS: required UI Automation readiness and upload markers.'
+          Write-Host 'PASS: bounded readiness gate precedes Enter.'
+          Write-Host 'NOTE: Interactive Edge inspection runs separately on the self-hosted runner.'
+
+  inspect-live-edge-uia:
+    needs: validate-sender
+    runs-on: [self-hosted, vyrox-bridge-host]
+    timeout-minutes: 2
+    steps:
+      - name: Read-only inspection of active Edge ChatGPT accessibility controls
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName UIAutomationClient
+          Add-Type -AssemblyName UIAutomationTypes
+
+          $edge = @(Get-Process msedge -ErrorAction SilentlyContinue |
+            Where-Object { $_.MainWindowHandle -ne 0 })
+          Write-Output ("EDGE_VISIBLE_WINDOW_COUNT=" + $edge.Count)
+          if ($edge.Count -eq 0) {
+            Write-Output 'INSPECTION=INCONCLUSIVE_NO_VISIBLE_EDGE_WINDOW'
+            exit 0
+          }
+
+          $roots = @()
+          foreach ($process in $edge) {
+            try {
+              $root = [System.Windows.Automation.AutomationElement]::FromHandle(
+                [IntPtr]$process.MainWindowHandle
+              )
+              if ($root -and ([string]$root.Current.Name -match '(?i)chatgpt')) {
+                $roots += $root
+              }
+            } catch {}
+          }
+          Write-Output ("CHATGPT_WINDOW_COUNT=" + $roots.Count)
+          if ($roots.Count -eq 0) {
+            Write-Output 'INSPECTION=INCONCLUSIVE_CHATGPT_NOT_ACTIVE_IN_EDGE_WINDOW_TITLE'
+            exit 0
+          }
+
+          $nodes = @()
+          foreach ($root in $roots) {
+            try {
+              $found = $root.FindAll(
+                [System.Windows.Automation.TreeScope]::Descendants,
+                [System.Windows.Automation.Condition]::TrueCondition
+              )
+              foreach ($node in $found) { $nodes += $node }
+            } catch {}
+          }
+
+          $composer = @($nodes | Where-Object {
+            try { $_.Current.AutomationId -eq 'prompt-textarea' } catch { $false }
+          })
+          $send = @($nodes | Where-Object {
+            try {
+              $_.Current.AutomationId -eq 'send-button' -or
+              ($_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button -and
+               $_.Current.Name -match '(?i)^(send|send message|send prompt)$')
+            } catch { $false }
+          })
+          $progress = @($nodes | Where-Object {
+            try {
+              $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::ProgressBar -and
+              -not $_.Current.IsOffscreen
+            } catch { $false }
+          })
+          $uploadLabels = @($nodes | Where-Object {
+            try {
+              -not $_.Current.IsOffscreen -and
+              ([string]$_.Current.Name -match '(?i)(upload|attach|processing attachment|processing file)')
+            } catch { $false }
+          })
+
+          Write-Output ("COMPOSER_PROMPT_TEXTAREA_COUNT=" + $composer.Count)
+          Write-Output ("SEND_BUTTON_MATCH_COUNT=" + $send.Count)
+          foreach ($button in $send) {
+            try {
+              Write-Output ("SEND_BUTTON_ENABLED=" + [bool]$button.Current.IsEnabled)
+              Write-Output ("SEND_BUTTON_AUTOMATION_ID=" + [string]$button.Current.AutomationId)
+              Write-Output ("SEND_BUTTON_NAME_MATCHED=" + [bool]([string]$button.Current.Name -match '(?i)send'))
+            } catch {}
+          }
+          Write-Output ("VISIBLE_PROGRESS_BAR_COUNT=" + $progress.Count)
+          Write-Output ("UPLOAD_STATUS_LABEL_COUNT=" + $uploadLabels.Count)
+          Write-Output 'INSPECTION=READ_ONLY_COMPLETE'
