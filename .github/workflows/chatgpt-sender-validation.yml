@@ -1,0 +1,66 @@
+name: ChatGPT sender Windows PowerShell validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/send-chatgpt-report.ps1"
+      - ".github/workflows/chatgpt-sender-validation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-sender:
+    runs-on: windows-2022
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v4
+      - name: Parse sender with Windows PowerShell 5.1 and verify safety gates
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = Join-Path $env:GITHUB_WORKSPACE 'scripts/send-chatgpt-report.ps1'
+          if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw 'ChatGPT sender script is missing.'
+          }
+
+          $tokens = $null
+          $parseErrors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile(
+            $path, [ref]$tokens, [ref]$parseErrors
+          )
+          if ($parseErrors.Count -gt 0) {
+            $parseErrors | ForEach-Object { Write-Error $_.ToString() }
+            throw 'Windows PowerShell 5.1 syntax validation failed.'
+          }
+
+          $source = Get-Content -LiteralPath $path -Raw -Encoding UTF8
+          $required = @(
+            'function Wait-ForChatGPTComposerReady',
+            'Get-ChatGPTSendButton',
+            'Get-ChatGPTUploadBusyIndicators',
+            'CHATGPT_SEND_ABORTED',
+            'CHATGPT_SEND_UNCONFIRMED',
+            'Wait-ForChatGPTComposerReady -Root $target -TimeoutSeconds $WaitSeconds',
+            '$ws.SendKeys("{ENTER}")',
+            'CHATGPT_MESSAGE_SUBMITTED'
+          )
+          foreach ($marker in $required) {
+            if (-not $source.Contains($marker)) {
+              throw "Required sender safety marker missing: $marker"
+            }
+          }
+
+          $waitIndex = $source.IndexOf('Wait-ForChatGPTComposerReady -Root $target -TimeoutSeconds $WaitSeconds')
+          $enterIndex = $source.IndexOf('$ws.SendKeys("{ENTER}")', $waitIndex)
+          if ($waitIndex -lt 0 -or $enterIndex -lt 0 -or $waitIndex -ge $enterIndex) {
+            throw 'Readiness gate must occur before Enter submission.'
+          }
+
+          Write-Host 'PASS: Windows PowerShell 5.1 parser.'
+          Write-Host 'PASS: required UI Automation readiness and upload markers.'
+          Write-Host 'PASS: bounded readiness gate precedes Enter.'
+          Write-Host 'NOTE: This CI job does not emulate an interactive Edge/ChatGPT desktop session.'
