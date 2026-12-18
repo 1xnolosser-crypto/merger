@@ -164,8 +164,8 @@ function Get-ChatGPTSendButton {
                 $name = [string]$button.Current.Name
                 $automationId = [string]$button.Current.AutomationId
                 if ($automationId -eq "send-button" -or
-                    ($name -match "(?i)^(send|send message|send prompt|إرسال|إرسال الرسالة)$" -and
-                     $name -notmatch "(?i)voice|mic|dictat|صوت|ميكروفون")) {
+                    ($name -match "(?i)^(send|send message|send prompt)$" -and
+                     $name -notmatch "(?i)voice|mic|dictat")) {
                     if (-not $button.Current.IsOffscreen) { return $button }
                 }
             } catch {}
