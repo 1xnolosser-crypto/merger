@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory = $true)]
     [ValidateNotNullOrEmpty()]
     [string]$Report,
-    [int]$WaitSeconds = 25,
+    [int]$WaitSeconds = 120,
     [int]$MaxTabsPerWindow = 30
 )
 
@@ -407,7 +407,7 @@ try {
         throw "CHATGPT_SEND_ABORTED: Pasted text could not be verified in the composer. Enter was not pressed."
     }
 
-    $readyState = Wait-ForChatGPTComposerReady -Root $target -TimeoutSeconds 120
+    $readyState = Wait-ForChatGPTComposerReady -Root $target -TimeoutSeconds $WaitSeconds
     if (-not $readyState.Ready) {
         throw ("CHATGPT_SEND_ABORTED: " + $readyState.Reason + " Enter was not pressed; the report remains unsent.")
     }
@@ -433,7 +433,7 @@ try {
         if($composerEmpty -and $messageVisible) { $confirmed=$true; break }
     }
     if(-not $confirmed) {
-        throw "CHATGPT_SEND_ABORTED: Paste was verified, but the sent message was not confirmed in the conversation. Status is uncertain; no success marker emitted."
+        throw "CHATGPT_SEND_UNCONFIRMED: Paste was verified, but the sent message was not confirmed in the conversation. Status is uncertain; no retry is safe."
     }
 
     "CHATGPT_MESSAGE_SUBMITTED"
