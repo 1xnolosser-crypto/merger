@@ -6,9 +6,9 @@ const globalForPrisma = globalThis as unknown as {
 }
 
 function createPrismaClient(): PrismaClient {
-  const url = process.env.DATABASE_URL
+  const url = process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL
   if (!url) {
-    throw new Error('DATABASE_URL is not set')
+    throw new Error('DATABASE_URL or TURSO_DATABASE_URL is not set')
   }
   const authToken =
     process.env.DATABASE_AUTH_TOKEN || process.env.TURSO_AUTH_TOKEN
@@ -30,7 +30,7 @@ function getPrismaClient(): PrismaClient {
 }
 
 // Keep the existing db.apiKey / db.task call sites unchanged while deferring
-// DATABASE_URL validation and adapter initialization until a request uses db.
+// database URL validation and adapter initialization until a request uses db.
 export const db = new Proxy({} as PrismaClient, {
   get(_target, property) {
     const client = getPrismaClient()
