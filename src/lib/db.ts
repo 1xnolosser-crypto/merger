@@ -18,8 +18,23 @@ function createPrismaClient(): PrismaClient {
   return new PrismaClient({ adapter })
 }
 
-export const db =
-  globalForPrisma.prisma ??
-  createPrismaClient()
+// Delay client construction until the first database operation. Next.js imports
+// route modules while collecting build-time page data; creating Prisma here at
+// module load makes a preview build fail when DATABASE_URL is not present in
+// the build environment, even for routes explicitly marked force-dynamic.
+function getPrismaClient(): PrismaClient {
+  if (!globalForPrisma.prisma) {
+    globalForPrisma.prisma = createPrismaClient()
+  }
+  return globalForPrisma.prisma
+}
 
-if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db
+// Keep the existing db.apiKey / db.task call sites unchanged while deferring
+// DATABASE_URL validation and adapter initialization until a request uses db.
+export const db = new Proxy({} as PrismaClient, {
+  get(_target, property) {
+    const client = getPrismaClient()
+    const value = Reflect.get(client, property, client)
+    return typeof value === 'function' ? value.bind(client) : value
+  },
+}) as PrismaClient
