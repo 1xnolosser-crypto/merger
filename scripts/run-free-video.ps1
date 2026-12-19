@@ -4,6 +4,7 @@ param(
     [string]$OutputDir,
     [switch]$AutoTopic,
     [string]$TopicHistoryPath,
+    [string]$PythonExe,
     [switch]$SkipMetricoolPackage,
     [switch]$CreateMetricoolPackage,
     [ValidateSet("any", "science", "technology")][string]$TopicCategory = "any",
@@ -20,6 +21,13 @@ $actualRunner = Join-Path $projectScripts "run-free-video.actual.ps1"
 $tempRunner = $actualRunner + ".download"
 $runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/feat/vyrox-direct-local-scheduling/scripts/run-free-video-worker.ps1"
 $projectRoot = Split-Path -Parent $projectScripts
+if (-not $PythonExe -or -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
+    throw "A verified Python 3.12 executable path must be supplied."
+}
+$pythonVersion = (& $PythonExe --version 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $pythonVersion -notmatch '^Python 3\.12(?:\.|$)') {
+    throw "The supplied Python executable must be Python 3.12. Detected: $pythonVersion"
+}
 if (-not $SpecPath) { $SpecPath = Join-Path $projectRoot "examples\free-video-project.json" }
 if (-not $OutputDir) { $OutputDir = Join-Path $projectRoot "media-output" }
 if (-not $TopicHistoryPath) { $TopicHistoryPath = Join-Path $projectRoot "topic-history.txt" }
@@ -40,7 +48,9 @@ try {
     if ($runnerText -notmatch 'LOCAL VIDEO READY' -or
         $runnerText -notmatch 'PYTHONIOENCODING' -or
         $runnerText -notmatch 'CreateMetricoolPackage' -or
-        $runnerText -notmatch 'TopicHistoryPath') {
+        $runnerText -notmatch 'TopicHistoryPath' -or
+        $runnerText -notmatch 'PythonExe' -or
+        $runnerText -match 'py -3\.12|pip install') {
         throw "Worker failed production, topic-history, or package validation."
     }
     $tokens = $null
@@ -77,7 +87,7 @@ try {
         $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
         $stdout = Join-Path $logDir ("vyrox-run-" + $stamp + "-attempt" + $attempt + ".out.log")
         $stderr = Join-Path $logDir ("vyrox-run-" + $stamp + "-attempt" + $attempt + ".err.log")
-        $workerArgs = @("-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $actualRunner, "-SpecPath", $SpecPath, "-OutputDir", $OutputDir)
+        $workerArgs = @("-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", $actualRunner, "-SpecPath", $SpecPath, "-OutputDir", $OutputDir, "-PythonExe", $PythonExe)
         if ($AutoTopic) {
             $workerArgs += @("-AutoTopic", "-TopicCategory", $TopicCategory, "-TopicHistoryPath", $TopicHistoryPath)
         }
