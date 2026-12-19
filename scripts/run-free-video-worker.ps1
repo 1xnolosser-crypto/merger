@@ -5,6 +5,7 @@ param(
   [switch]$AutoTopic,
   [ValidateSet("any", "science", "technology")][string]$TopicCategory = "any",
   [string]$TopicHistoryPath = (Join-Path $PSScriptRoot "..\topic-history.txt"),
+  [string]$PythonExe,
   [switch]$CreateMetricoolPackage
 )
 
@@ -25,12 +26,12 @@ try {
   $OutputEncoding = [Console]::OutputEncoding
 } catch {}
 
-if (-not (Get-Command py -ErrorAction SilentlyContinue)) {
-  throw "Python Launcher (py.exe) was not found. Install Python 3.12 and enable the Python Launcher."
+if (-not $PythonExe -or -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
+  throw "A verified Python 3.12 executable path must be supplied. No Python Launcher fallback is permitted."
 }
-& py -3.12 --version
-if ($LASTEXITCODE -ne 0) {
-  throw "Python 3.12 is required. This script deliberately avoids the newer experimental Python runtimes."
+$pythonVersion = (& $PythonExe --version 2>&1 | Out-String).Trim()
+if ($LASTEXITCODE -ne 0 -or $pythonVersion -notmatch '^Python 3\.12(?:\.|$)') {
+  throw "The supplied Python executable must be Python 3.12. Detected: $pythonVersion"
 }
 
 if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue) -or
@@ -64,7 +65,7 @@ if ($AutoTopic) {
           $plannerText -notmatch 'hummingbird-hover') {
         throw "Downloaded topic planner failed version, topic, or content validation."
       }
-      $null = & py -3.12 -m py_compile $plannerTemp 2>&1
+      $null = & $PythonExe -m py_compile $plannerTemp 2>&1
       if ($LASTEXITCODE -ne 0) { throw "Downloaded topic planner failed Python syntax validation." }
       if (Test-Path -LiteralPath $planner) {
         $plannerBackup = $planner + ".backup-" + (Get-Date -Format "yyyyMMdd-HHmmss")
@@ -80,7 +81,7 @@ if ($AutoTopic) {
   $SpecPath = Join-Path $OutputDir "auto-topic-project.json"
   Write-Host "Selecting a fresh Arabic Shorts topic and preparing SEO metadata..." -ForegroundColor Cyan
   $TopicHistoryPath = [IO.Path]::GetFullPath($TopicHistoryPath)
-  & py -3.12 $planner --output $SpecPath --category $TopicCategory --history $TopicHistoryPath
+  & $PythonExe $planner --output $SpecPath --category $TopicCategory --history $TopicHistoryPath
   if ($LASTEXITCODE -ne 0) {
     throw "Automatic topic selection failed. No video generation was started."
   }
@@ -89,53 +90,17 @@ if (-not (Test-Path -LiteralPath $SpecPath)) {
   throw "Video specification not found: $SpecPath"
 }
 
-# Detect the package without importing it. The check always exits cleanly
-# when edge-tts is absent, which is important for Windows PowerShell 5.1.
-$edgeCheckOutput = & py -3.12 -c "import importlib.util; print('EDGE_TTS_PRESENT' if importlib.util.find_spec('edge_tts') else 'EDGE_TTS_MISSING')" 2>&1
+# Check Edge TTS without installing or modifying Python packages.
+$edgeCheckOutput = & $PythonExe -c "import importlib.util; print('EDGE_TTS_PRESENT' if importlib.util.find_spec('edge_tts') else 'EDGE_TTS_MISSING')" 2>&1
 $edgeCheckCode = $LASTEXITCODE
 $edgeCheckText = ($edgeCheckOutput | Out-String).Trim()
-
-if ($edgeCheckCode -ne 0) {
-  throw "Python could not run the dependency check. Verify Python 3.12 installation."
+if ($edgeCheckCode -ne 0 -or $edgeCheckText -notmatch "EDGE_TTS_PRESENT") {
+  throw "EDGE_TTS_MISSING: Edge TTS is not installed in the selected Python 3.12 environment. No packages were installed and no render was started."
 }
 
-if ($edgeCheckText -notmatch "EDGE_TTS_PRESENT") {
-  Write-Host "Installing the free Edge TTS helper (no API key or subscription)..." -ForegroundColor Cyan
-
-  # Windows PowerShell 5.1 can convert native stderr warnings into terminating
-  # NativeCommandError records when ErrorActionPreference is Stop. Redirect both
-  # streams to files with Start-Process, then inspect the real process exit code.
-  $pipOut = Join-Path $env:TEMP ("merger-pip-out-" + [guid]::NewGuid().ToString("N") + ".txt")
-  $pipErr = Join-Path $env:TEMP ("merger-pip-err-" + [guid]::NewGuid().ToString("N") + ".txt")
-  try {
-    $pipArgs = "-3.12 -m pip install --user -r `"$requirements`""
-    $pipProcess = Start-Process -FilePath "py.exe" -ArgumentList $pipArgs -Wait -PassThru -NoNewWindow -RedirectStandardOutput $pipOut -RedirectStandardError $pipErr
-
-    if (Test-Path $pipOut) {
-      Get-Content -LiteralPath $pipOut | ForEach-Object { Write-Host ([string]$_) }
-    }
-    if (Test-Path $pipErr) {
-      Get-Content -LiteralPath $pipErr | ForEach-Object { Write-Host ([string]$_) }
-    }
-    if ($pipProcess.ExitCode -ne 0) {
-      throw "pip installation failed with exit code $($pipProcess.ExitCode)."
-    }
-  }
-  finally {
-    Remove-Item -LiteralPath $pipOut,$pipErr -Force -ErrorAction SilentlyContinue
-  }
-
-  $verifyOutput = & py -3.12 -c "import importlib.util; print('EDGE_TTS_READY' if importlib.util.find_spec('edge_tts') else 'EDGE_TTS_MISSING')" 2>&1
-  $verifyCode = $LASTEXITCODE
-  $verifyText = ($verifyOutput | Out-String).Trim()
-  if ($verifyCode -ne 0 -or $verifyText -notmatch "EDGE_TTS_READY") {
-    throw "edge-tts installation could not be verified."
-  }
-  Write-Host "edge-tts is ready." -ForegroundColor Green
-}
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 Write-Host "Starting the free local video studio..." -ForegroundColor Green
-& py -3.12 $worker --spec $SpecPath --output $OutputDir
+& $PythonExe $worker --spec $SpecPath --output $OutputDir
 if ($LASTEXITCODE -ne 0) {
   throw "Video generation stopped with exit code $LASTEXITCODE."
 }
