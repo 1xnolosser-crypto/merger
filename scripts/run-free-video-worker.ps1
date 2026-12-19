@@ -90,6 +90,43 @@ if (-not (Test-Path -LiteralPath $SpecPath)) {
   throw "Video specification not found: $SpecPath"
 }
 
+# Second duplicate guard: check prior local output artifacts as well as planner history.
+$selectedSpec = Get-Content -LiteralPath $SpecPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$selectedTopicId = [string]$selectedSpec.topicId
+$selectedTitle = [string]$selectedSpec.title
+if (-not $selectedTopicId -or -not $selectedTitle) {
+  throw "Selected topic specification is missing topicId or title; refusing to render."
+}
+$currentConcept = Get-ChildItem -LiteralPath $OutputDir -File -Filter ($selectedTopicId + "-*-concept.txt") -ErrorAction SilentlyContinue |
+  Sort-Object LastWriteTime -Descending | Select-Object -First 1
+$scanRoots = @(
+  $OutputDir,
+  (Join-Path $repoRoot "media-output"),
+  (Join-Path $repoRoot "media-output-daily"),
+  (Join-Path $repoRoot "media-output-local-test")
+) | Select-Object -Unique
+foreach ($scanRoot in $scanRoots) {
+  if (-not (Test-Path -LiteralPath $scanRoot -PathType Container)) { continue }
+  $artifacts = Get-ChildItem -LiteralPath $scanRoot -Recurse -File -ErrorAction SilentlyContinue |
+    Where-Object { $_.Extension -in @(".mp4", ".json", ".txt") }
+  foreach ($artifact in $artifacts) {
+    if ($artifact.FullName -eq $SpecPath) { continue }
+    if ($currentConcept -and $artifact.FullName -eq $currentConcept.FullName) { continue }
+    if ($artifact.Extension -eq ".mp4") {
+      $safeTitle = ($selectedTitle -replace "[^\p{L}\p{Nd}]+", "_").Trim([char[]]"_")
+      if ($artifact.BaseName -like ("*" + $selectedTopicId + "*") -or $artifact.BaseName -like ("*" + $safeTitle + "*")) {
+        throw ("DUPLICATE_TOPIC_ARTIFACT_FOUND: " + $artifact.FullName)
+      }
+      continue
+    }
+    $artifactText = Get-Content -LiteralPath $artifact.FullName -Raw -ErrorAction SilentlyContinue
+    if ($artifactText -and ($artifactText.IndexOf($selectedTopicId, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or
+        $artifactText.IndexOf($selectedTitle, [StringComparison]::OrdinalIgnoreCase) -ge 0)) {
+      throw ("DUPLICATE_TOPIC_ARTIFACT_FOUND: " + $artifact.FullName)
+    }
+  }
+}
+
 # Check Edge TTS without installing or modifying Python packages.
 $edgeCheckOutput = & $PythonExe -c "import importlib.util; print('EDGE_TTS_PRESENT' if importlib.util.find_spec('edge_tts') else 'EDGE_TTS_MISSING')" 2>&1
 $edgeCheckCode = $LASTEXITCODE
