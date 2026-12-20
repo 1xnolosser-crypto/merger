@@ -151,7 +151,7 @@ def youtube_service():
     except ImportError:
         raise PublishError("Google API packages are missing. Run setup-social-publishing.ps1.") from None
     if not YOUTUBE_TOKEN.is_file():
-        raise PublishError("YouTube is not authorized yet. Run: py -3.12 scripts\\publish_social.py authorize-youtube")
+        raise PublishError("YouTube is not authorized yet. Run: python scripts\\publish_social.py authorize-youtube")
     creds = Credentials.from_authorized_user_file(
         str(YOUTUBE_TOKEN), YOUTUBE_SCOPES
     )
