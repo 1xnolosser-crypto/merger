@@ -2,11 +2,13 @@
 
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { isAuthorizedStudioRequest } from '@/lib/studio-auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!isAuthorizedStudioRequest(req)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
   const keys = await db.apiKey.findMany({
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
   })
