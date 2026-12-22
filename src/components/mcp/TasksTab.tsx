@@ -82,6 +82,7 @@ export function TasksTab() {
     const sock = io(WS_URL, {
       path: '/',
       transports: ['websocket', 'polling'],
+      withCredentials: true,
       reconnection: true,
       reconnectionAttempts: 5,
     })
