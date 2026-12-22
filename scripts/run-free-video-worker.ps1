@@ -1,3 +1,4 @@
+# VYROX_PINNED_WORKER_VERSION: 2026-12-23-1
 [CmdletBinding()]
 param(
   [string]$SpecPath = (Join-Path $PSScriptRoot "..\examples\free-video-project.json"),
@@ -186,7 +187,7 @@ $package = [ordered]@{
   localVideoPath = $finalVideo.FullName
   fileSizeBytes = [long]$finalVideo.Length
   attributionFile = $attribution
-  platforms = @("youtube_short", "facebook_reel")
+  platforms = @("youtube_short")
   publication = @{ timezone = "Africa/Cairo"; requiresDirectPlatformScheduling = $true }
 }
 $packagePath = Join-Path $finalVideo.DirectoryName "metricool-publish-package.json"
