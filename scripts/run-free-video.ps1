@@ -19,7 +19,9 @@ $env:PYTHONUTF8 = "1"
 $projectScripts = $PSScriptRoot
 $actualRunner = Join-Path $projectScripts "run-free-video.actual.ps1"
 $tempRunner = $actualRunner + ".download"
-$runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/feat/vyrox-direct-local-scheduling/scripts/run-free-video-worker.ps1"
+$workerCommit = "a272b2b6d705f0f8ecf082f8fc8bf24e11cb5ed0"
+$workerVersion = "2026-12-23-1"
+$runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/$workerCommit/scripts/run-free-video-worker.ps1"
 $projectRoot = Split-Path -Parent $projectScripts
 if (-not $PythonExe -or -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
     throw "A verified Python 3.12 executable path must be supplied."
@@ -36,29 +38,40 @@ $OutputDir = [IO.Path]::GetFullPath($OutputDir)
 $TopicHistoryPath = [IO.Path]::GetFullPath($TopicHistoryPath)
 
 try {
-    Write-Host "Downloading and validating the VYROX local video worker..."
-    Invoke-WebRequest -Uri $runnerUrl -OutFile $tempRunner -UseBasicParsing -Headers @{ "Cache-Control" = "no-cache" }
-    if (-not (Test-Path -LiteralPath $tempRunner) -or (Get-Item -LiteralPath $tempRunner).Length -lt 5000) {
-        throw "Worker download failed size validation. Existing worker was preserved."
+    $workerNeedsInstall = -not (Test-Path -LiteralPath $actualRunner -PathType Leaf)
+    if (-not $workerNeedsInstall) {
+        $installedText = Get-Content -LiteralPath $actualRunner -Raw -Encoding UTF8
+        $workerNeedsInstall = $installedText -notmatch ("(?m)^# VYROX_PINNED_WORKER_VERSION: " + [regex]::Escape($workerVersion) + "$")
     }
-    $bytes = [IO.File]::ReadAllBytes($tempRunner)
-    $strictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
-    $runnerText = $strictUtf8.GetString($bytes)
-    if ($runnerText -match '[^\x00-\x7F]') { throw "Worker source is not ASCII-only." }
-    if ($runnerText -notmatch 'LOCAL VIDEO READY' -or
-        $runnerText -notmatch 'PYTHONIOENCODING' -or
-        $runnerText -notmatch 'CreateMetricoolPackage' -or
-        $runnerText -notmatch 'TopicHistoryPath' -or
-        $runnerText -notmatch 'PythonExe' -or
-        $runnerText -match 'py -3\.12|pip install') {
-        throw "Worker failed production, topic-history, or package validation."
+    if ($workerNeedsInstall) {
+        Write-Host "Installing the reviewed, commit-pinned VYROX worker..."
+        Invoke-WebRequest -Uri $runnerUrl -OutFile $tempRunner -UseBasicParsing
+        if (-not (Test-Path -LiteralPath $tempRunner) -or (Get-Item -LiteralPath $tempRunner).Length -lt 5000) {
+            throw "Pinned worker download failed size validation. Existing worker was preserved."
+        }
+        $bytes = [IO.File]::ReadAllBytes($tempRunner)
+        $strictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
+        $runnerText = $strictUtf8.GetString($bytes)
+        if ($runnerText -match '[^\x00-\x7F]') { throw "Worker source is not ASCII-only." }
+        if ($runnerText -notmatch ("(?m)^# VYROX_PINNED_WORKER_VERSION: " + [regex]::Escape($workerVersion) + "$") -or
+            $runnerText -notmatch 'LOCAL VIDEO READY' -or
+            $runnerText -notmatch 'PYTHONIOENCODING' -or
+            $runnerText -notmatch 'CreateMetricoolPackage' -or
+            $runnerText -notmatch 'TopicHistoryPath' -or
+            $runnerText -notmatch 'PythonExe' -or
+            $runnerText -match 'py -3\.12|pip install') {
+            throw "Pinned worker failed version, production, Python, or package validation."
+        }
+        $tokens = $null
+        $parseErrors = $null
+        [void][Management.Automation.Language.Parser]::ParseInput($runnerText, [ref]$tokens, [ref]$parseErrors)
+        if ($parseErrors.Count -gt 0) { throw "Pinned worker has PowerShell syntax errors; existing worker was preserved." }
+        [IO.File]::WriteAllText($tempRunner, $runnerText, (New-Object Text.UTF8Encoding($true)))
+        Move-Item -LiteralPath $tempRunner -Destination $actualRunner -Force
+        Write-Host "PINNED_WORKER_INSTALLED: $workerVersion"
+    } else {
+        Write-Host "PINNED_WORKER_ALREADY_INSTALLED: $workerVersion"
     }
-    $tokens = $null
-    $parseErrors = $null
-    [void][Management.Automation.Language.Parser]::ParseInput($runnerText, [ref]$tokens, [ref]$parseErrors)
-    if ($parseErrors.Count -gt 0) { throw "Worker has PowerShell syntax errors; existing worker was preserved." }
-    [IO.File]::WriteAllText($tempRunner, $runnerText, (New-Object Text.UTF8Encoding($true)))
-    Move-Item -LiteralPath $tempRunner -Destination $actualRunner -Force
 
     if (-not $AutoTopic -and -not (Test-Path -LiteralPath $SpecPath)) {
         throw "Topic specification not found: $SpecPath"
@@ -67,7 +80,7 @@ try {
 
     if ($AutoTopic -and -not (Test-Path -LiteralPath $TopicHistoryPath)) {
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $TopicHistoryPath) | Out-Null
-        $historyUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/feat/vyrox-direct-local-scheduling/topic-history.txt"
+        $historyUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/a272b2b6d705f0f8ecf082f8fc8bf24e11cb5ed0/topic-history.txt"
         $historyTemp = $TopicHistoryPath + ".download"
         Invoke-WebRequest -Uri $historyUrl -OutFile $historyTemp -UseBasicParsing
         $historyText = Get-Content -LiteralPath $historyTemp -Raw -Encoding UTF8
