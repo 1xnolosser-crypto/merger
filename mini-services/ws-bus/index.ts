@@ -37,10 +37,15 @@ const httpServer = createServer((req, res) => {
   res.end('Not Found')
 })
 
+const allowedOrigins = (process.env.WS_ALLOWED_ORIGIN || '')
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean)
+
 const io = new Server(httpServer, {
   path: '/',
   cors: {
-    origin: process.env.WS_ALLOWED_ORIGIN?.split(',').map((value) => value.trim()).filter(Boolean) ?? true,
+    origin: allowedOrigins.length ? allowedOrigins : false,
     methods: ['GET', 'POST'],
     credentials: true,
   },
