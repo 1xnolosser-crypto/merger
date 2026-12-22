@@ -222,7 +222,7 @@ function runFFmpeg(
 }
 
 const MAX_SOURCE_VIDEO_BYTES = 250 * 1024 * 1024
-const MAX_TOTAL_SOURCE_BYTES = 1024 * 1024 * 1024
+const MAX_TOTAL_SOURCE_BYTES = 500 * 1024 * 1024
 const MAX_REDIRECTS = 3
 
 function isPublicIpAddress(address: string): boolean {
@@ -278,7 +278,7 @@ async function downloadTo(url: string, destPath: string, maxBytes = MAX_SOURCE_V
   let res: Response | undefined
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     await assertPublicHttpsUrl(currentUrl)
-    res = await fetch(currentUrl, { redirect: 'manual', signal: AbortSignal.timeout(45_000) })
+    res = await fetch(currentUrl, { redirect: 'manual', signal: AbortSignal.timeout(120_000) })
     if (res.status >= 300 && res.status < 400) {
       const location = res.headers.get('location')
       if (!location || redirects === MAX_REDIRECTS) throw new Error('source URL redirected too many times or without a location')
