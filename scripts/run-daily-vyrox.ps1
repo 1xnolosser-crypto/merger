@@ -2,8 +2,6 @@
 param(
   [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
   [string]$OutputRoot = "",
-  [int]$TimeoutMinutes = 180,
-  [string]$FacebookPageId = "1574613545729181",
   [string]$PublishAt = "",
   [string]$PythonExe = ""
 )
@@ -24,7 +22,7 @@ try {
   Write-Host "VYROX DAILY PRODUCTION + PUBLISH RUN: $(Get-Date -Format o)"
   Write-Host "Project: $ProjectRoot"
   Write-Host "Output: $OutputRoot"
-  Write-Host "Direct local-file publishing is enabled; ImageKit is not used."
+  Write-Host "Direct local-file YouTube publishing is enabled."
 
   if (-not $PythonExe) {
     $pythonCommand = Get-Command python.exe -ErrorAction SilentlyContinue
