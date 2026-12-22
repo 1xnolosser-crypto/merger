@@ -262,7 +262,7 @@ async function assertPublicHttpsUrl(rawUrl: string): Promise<URL> {
   if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) {
     throw new Error('source URL must use public HTTPS without embedded credentials or a custom port')
   }
-  const host = parsed.hostname.toLowerCase()
+  const host = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase()
   if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
     throw new Error('private or local source hosts are not allowed')
   }
