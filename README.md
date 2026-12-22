@@ -1,13 +1,13 @@
-# Merger — استوديو فيديو مجاني محليًا
+# VYROX / Merger — استوديو فيديو مجاني محليًا
 
-المسار المعتمد لإنشاء الفيديوهات الآن هو **الاستوديو المحلي المجاني** الموجود في `scripts/free_video_studio.py`. لا يستخدم Agnes أو KIE أو أي API مدفوع لتوليد الصور أو الفيديو. إنشاء الفيديو محلي؛ الرفع إلى ImageKit يتطلب مفتاحًا محليًا وخاضع لحدود الخطة المجانية.
+المسار المعتمد لإنشاء الفيديوهات هو **الاستوديو المحلي المجاني** في `scripts/free_video_studio.py`. لا يعتمد على أي مزود توليد سحابي مدفوع. يُنتج MP4 محليًا، ويُجدول النشر إلى YouTube مباشرة من الملف المحلي عبر واجهة YouTube الرسمية. Facebook منفصل وغير مطلوب لدورة YouTube اليومية.
 
 ## إنشاء فيديو مجاني على Windows
 
 - **الحركة:** يبحث أولًا عن لقطات فيديو فعلية من Wikimedia Commons بترخيص CC0 أو Public Domain أو CC BY، وينزّلها ويقصّها لتناسب مدة التعليق. إذا لم يجد لقطة مناسبة، يستخدم صورة مرخصة مع حركة كاميرا متحركة.
 - **التعليق العربي:** Edge TTS عبر الإنترنت دون مفتاح API؛ يعتمد على توفر الخدمة وقد تتغير إتاحتها.
 - **المونتاج والترجمة والحركة:** FFmpeg محليًا على جهاز Windows.
-- **الإخراج:** MP4 بدقة 720p، أفقي أو Shorts عمودي. بعد اكتمال الفيديو، يرفعه المشغّل إلى ImageKit إذا كان المفتاح المحلي مضبوطًا، ثم ينشئ ملف `metricool-publish-package.json` يحوي رابط الوسيط وبيانات SEO والوصف والوسوم والإسناد. جدولة المنشورات الفعلية تتم عبر حساب Metricool المتصل.
+- **الإخراج:** MP4 بدقة 720p، أفقي أو Shorts عمودي. يبقى الملف محليًا، ويُستخدم مباشرة في جدولة YouTube. لا يعتمد هذا المسار على ImageKit أو Metricool.
 
 افتح `examples/free-video-project.json` وعدّل نص المشاهد وكلمات البحث الإنجليزية، ثم نفّذ:
 
@@ -28,7 +28,7 @@
 تطبيق **Next.js 16** واحد فيه جزءان:
 
 - **خادم MCP** على المسار `/mcp` (نقل Streamable HTTP حسب مواصفات MCP) يعرض **5 أدوات** يستدعيها نموذج الذكاء الاصطناعي من أي عميل (ChatGPT Connectors / Claude Desktop / Cursor / Windsurf / Cline / GPT Agents SDK).
-- **واجهة ويب عربية RTL** على المسار `/` لإدارة مفاتيح API ومتابعة المهام حية وعرض إعدادات الربط جاهزة للنسخ.
+- **واجهة ويب عربية RTL** على المسار `/`. واجهات إدارة المفاتيح والمهام محمية برمز وصول مشترك؛ يجب استخدام عميل موثوق يرسل ترويسة Authorization.
 
 قاعدة البيانات: **Turso (libsql)** عبر Prisma Client + `@prisma/adapter-libsql`.
 
@@ -44,8 +44,8 @@
 
 | الاسم | الوصف | المُخرجات |
 | --- | --- | --- |
-| `generate_image` | توليد صورة من نص | `{ task_id, status: "queued", progress: 0 }` |
-| `generate_video` | توليد فيديو بصوت أصلي | `{ task_id, status: "queued", progress: 0 }` |
+| `generate_image` | معطّلة في وضع التكلفة الصفرية | تعيد حالة disabled ولا تنشئ مهمة |
+| `generate_video` | معطّلة في وضع التكلفة الصفرية | تعيد حالة disabled ولا تنشئ مهمة |
 | `merge_videos` | دمج عدة روابط فيديو بالترتيب | `{ task_id, status: "queued", progress: 0 }` |
 | `get_task` | استعلام عن مهمة | `{ task_id, status, progress, result_url?, error? }` |
 | `list_recent_tasks` | آخر 20 مهمة | `{ tasks: [{ task_id, type, status, ... }] }` |
@@ -67,9 +67,19 @@ bun run dev        # http://localhost:3000
 # خدمة WS تُشغَّل تلقائيًا من .zscripts/dev.sh
 ```
 
+## الأمان والاتصال
+
+نقطة MCP ومسارات `/api/keys` و`/api/tasks` تتطلب ترويسة:
+`Authorization: Bearer <STUDIO_WORKER_TOKEN>`.
+
+- يجب ضبط `STUDIO_WORKER_TOKEN` كمتغير سري في بيئة Vercel Preview قبل اختبار فرع المعاينة، ثم ضبطه في Production قبل ترقية الإصدار.
+- يجب أن يكون الرمز عشوائيًا بطول 32 حرفًا على الأقل. لا تضعه في المستودع أو في ملفات الواجهة أو في محادثة عامة.
+- لا تسمح هذه المسارات بالوصول المجهول. نقطة `/api/health` فقط عامة.
+- عميل MCP يجب أن يدعم إرسال ترويسة Bearer. إتاحة Custom MCP في ChatGPT تعتمد على الخطة وإعدادات الحساب؛ لا تفترض أن رابطًا عامًا وحده يكفي.
+
 ## الإعداد في العملاء
 
-كل عميل MCP يحتاج فقط رابط نقطة النهاية:
+كل عميل MCP يحتاج رابط نقطة النهاية ورمز Bearer في إعدادات الأسرار الخاصة به:
 
 ```
 https://YOUR_DOMAIN/mcp
@@ -139,11 +149,11 @@ print(result.final_output)
 | المسار | الطريقة | الوصف |
 | --- | --- | --- |
 | `/` | GET | الواجهة العربية (RTL) |
-| `/mcp` | POST/GET/DELETE | نقطة MCP Streamable HTTP |
-| `/api/keys` | GET/POST | إدارة مفاتيح API |
-| `/api/keys/[id]` | PATCH/DELETE | تحديث/حذف مفتاح |
-| `/api/tasks` | GET | قائمة المهام |
-| `/api/tasks/[id]` | GET | تفاصيل مهمة |
+| `/mcp` | POST/GET/DELETE | MCP؛ يتطلب Bearer token |
+| `/api/keys` | GET/POST | بيانات المفاتيح؛ GET يتطلب Bearer token وPOST معطّل |
+| `/api/keys/[id]` | PATCH/DELETE | يتطلب Bearer token |
+| `/api/tasks` | GET | قائمة المهام؛ يتطلب Bearer token |
+| `/api/tasks/[id]` | GET | تفاصيل مهمة؛ يتطلب Bearer token |
 | `/api/health` | GET | فحص صحة الخدمة |
 | `ws://host/?XTransformPort=3003` | WebSocket | بثّ تقدّم المهام |
 
