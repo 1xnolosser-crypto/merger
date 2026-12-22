@@ -4,9 +4,11 @@ on:
   pull_request:
     branches:
       - feat/free-hybrid-video-studio
+      - feat/vyrox-direct-local-scheduling
   push:
     branches:
       - fix/vyrox-safe-daily
+      - feat/vyrox-direct-local-scheduling
   workflow_dispatch:
 
 permissions:
@@ -18,10 +20,20 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile publisher and run no-upload regression tests
+        shell: pwsh
+        run: |
+          python -m py_compile scripts/publish_social.py
+          python -m unittest tests.test_youtube_only_publishing tests.test_facebook_readonly_validation
       - name: Parse VYROX PowerShell scripts with Windows PowerShell 5.1
         shell: powershell
         run: |
           $paths = @(
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1"),
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video.ps1"),
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video-worker.ps1")
           )
