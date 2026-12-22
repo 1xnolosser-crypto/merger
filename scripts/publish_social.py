@@ -565,12 +565,14 @@ def main() -> int:
                 except Exception as exc:
                     message = str(exc).strip() or exc.__class__.__name__
                     platform_errors[platform] = message
-                    state["platforms"][platform] = {
+                    failure_state = dict(state["platforms"].get(platform) or previous)
+                    failure_state.update({
                         "scheduled": False,
                         "success": False,
                         "error": message[:2000],
                         "attemptedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                    }
+                    })
+                    state["platforms"][platform] = failure_state
                     write_state(state_file, state)
                     print(platform.upper() + "_SCHEDULING_FAILED: " + message, file=sys.stderr)
                     # Continue to the other platform. A later retry skips any platform
