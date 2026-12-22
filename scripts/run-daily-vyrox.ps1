@@ -2,8 +2,7 @@
 param(
   [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
   [string]$OutputRoot = "",
-  [int]$TimeoutMinutes = 180,
-  [string]$FacebookPageId = "1574613545729181",
+  [ValidateRange(10, 360)][int]$TimeoutMinutes = 180,
   [string]$PublishAt = "",
   [string]$PythonExe = ""
 )
