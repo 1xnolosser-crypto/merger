@@ -24,11 +24,11 @@ export function ConnectionTab() {
     return [
       {
         id: 'chatgpt',
-        label: 'ChatGPT Connectors',
+        label: 'ChatGPT (الخطط الداعمة لـ MCP مخصص)',
         icon: Bot,
-        language: 'URL',
-        snippet: `${b}/mcp`,
-        hint: 'في ChatGPT → Settings → Connectors → Add custom connector، الصق رابط /mcp ثم فعّل الأداة.',
+        language: 'INFO',
+        snippet: `Endpoint: ${b}/mcp\\nAuthorization: Bearer <STUDIO_WORKER_TOKEN>`,
+        hint: 'خطة ChatGPT Free لا تدعم إضافة Custom MCP مباشرة. يلزم حساب يدعم هذه الميزة وعميل يسمح بإرسال ترويسة Bearer.',
       },
       {
         id: 'claude',
@@ -41,6 +41,7 @@ export function ConnectionTab() {
             mcpServers: {
               'media-gen': {
                 url: `${b}/mcp`,
+                headers: { Authorization: 'Bearer <STUDIO_WORKER_TOKEN>' },
               },
             },
           },
@@ -79,6 +80,7 @@ export function ConnectionTab() {
             mcpServers: {
               'media-gen': {
                 serverUrl: `${b}/mcp`,
+                headers: { Authorization: 'Bearer <STUDIO_WORKER_TOKEN>' },
               },
             },
           },
@@ -98,8 +100,9 @@ export function ConnectionTab() {
             mcpServers: {
               'media-gen': {
                 url: `${b}/mcp`,
+                headers: { Authorization: 'Bearer <STUDIO_WORKER_TOKEN>' },
                 disabled: false,
-                alwaysAllow: ['generate_image', 'generate_video', 'merge_videos', 'get_task', 'list_recent_tasks'],
+                alwaysAllow: ['merge_videos', 'get_task', 'list_recent_tasks'],
               },
             },
           },
@@ -114,21 +117,25 @@ export function ConnectionTab() {
         icon: Terminal,
         language: 'python',
         filename: 'agent.py',
-        snippet: `from agents import Agent, Runner
+        snippet: `import os
+from agents import Agent, Runner
 from agents.mcp import MCPServerStreamableHttp
 
 mcp = MCPServerStreamableHttp(
-    params={"url": "${b}/mcp"},
+    params={
+        "url": "${b}/mcp",
+        "headers": {"Authorization": f"Bearer {os.environ['STUDIO_WORKER_TOKEN']}"},
+    },
     cache_tools_list=True,
 )
 
 agent = Agent(
-    name="media-agent",
-    instructions="استخدم أدوات MCP لتوليد الصور والفيديو ودمج المقاطع.",
+    name="vyrox-media-agent",
+    instructions="استخدم دمج المقاطع واستعلام المهام فقط.",
     mcp_servers=[mcp],
 )
 
-result = Runner.run_sync(agent, "ولّد صورة لمدينة ليلية بأمطار")
+result = Runner.run_sync(agent, "اعرض حالة آخر المهام")
 print(result.final_output)`,
         hint: 'تأكد من تثبيت openai-agents مع دعم MCP: pip install openai-agents',
       },
@@ -146,8 +153,8 @@ print(result.final_output)`,
         </CardHeader>
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            اختر عميل MCP الذي تستخدمه. كل بطاقة تحتوي على مقتطف جاهز للّصق.
-            استبدل النطاق بنطاقك الفعلي بعد النشر.
+            اختر عميل MCP الذي تستخدمه. كل بطاقة تحتوي على مقتطف مع ترويسة المصادقة.
+            استبدل <STUDIO_WORKER_TOKEN> برمزك في إعداد محلي خاص، ولا تحفظ الرمز في المستودع.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {configs.map((c) => {
@@ -183,8 +190,8 @@ print(result.final_output)`,
         <CardContent className="space-y-3 text-sm">
           <ol className="list-decimal list-inside space-y-1.5 text-muted-foreground">
             <li>العميل يُرسل <code className="font-mono text-foreground" dir="ltr">initialize</code> إلى <code className="font-mono text-foreground" dir="ltr">POST /mcp</code> للحصول على sessionId.</li>
-            <li>العميل يستدعي <code className="font-mono text-foreground" dir="ltr">tools/list</code> لرؤية الأدوات الخمس.</li>
-            <li>العميل يستدعي <code className="font-mono text-foreground" dir="ltr">tools/call</code> بأحد الأدوات (مثل <code className="font-mono text-foreground" dir="ltr">generate_image</code>) — يحصل على <code className="font-mono text-foreground" dir="ltr">task_id</code>.</li>
+            <li>العميل يستدعي <code className="font-mono text-foreground" dir="ltr">tools/list</code> لرؤية الأدوات المفعّلة: <code className="font-mono text-foreground" dir="ltr">merge_videos</code> و<code className="font-mono text-foreground" dir="ltr">get_task</code> و<code className="font-mono text-foreground" dir="ltr">list_recent_tasks</code>.</li>
+            <li>العميل يستدعي <code className="font-mono text-foreground" dir="ltr">merge_videos</code> لدمج المقاطع — يحصل على <code className="font-mono text-foreground" dir="ltr">task_id</code>.</li>
             <li>العميل يستدعي <code className="font-mono text-foreground" dir="ltr">get_task</code> كل ~10 ثوانٍ حتى <code className="font-mono text-foreground" dir="ltr">status="succeeded"</code>.</li>
             <li>يستخدم <code className="font-mono text-foreground" dir="ltr">result_url</code> في ردّه النهائي للمستخدم.</li>
           </ol>
