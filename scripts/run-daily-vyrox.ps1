@@ -52,10 +52,10 @@ try {
   $runner = Join-Path $ProjectRoot "scripts\run-free-video.ps1"
   if (-not (Test-Path -LiteralPath $runner)) { throw "Video runner not found: $runner" }
   $started = Get-Date
-  & $runner -AutoTopic -CreateMetricoolPackage -OutputDir $OutputRoot -PythonExe $PythonExe
+  & $runner -AutoTopic -CreatePublishPackage -OutputDir $OutputRoot -PythonExe $PythonExe
   $exitCode = $LASTEXITCODE
   if ($exitCode -ne 0) { throw "Video workflow failed with exit code $exitCode. See this log." }
-  $package = Get-ChildItem -LiteralPath $OutputRoot -Filter "metricool-publish-package.json" -Recurse -File |
+  $package = Get-ChildItem -LiteralPath $OutputRoot -Filter "direct-publish-package.json" -Recurse -File |
     Where-Object { $_.LastWriteTime -ge $started.AddMinutes(-1) } |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $package) { throw "No fresh publishing package was created during this run." }
