@@ -56,14 +56,14 @@ try {
   $hasLock = $mutex.WaitOne(0)
   if (-not $hasLock) { throw "Another daily video run is already active. This run was skipped safely." }
   Start-Transcript -LiteralPath $log -Force | Out-Null
+  $started = Get-Date
   Write-Host "VYROX DAILY PRODUCTION + PUBLISH RUN: $(Get-Date -Format o)"
   Write-Host "Project: $ProjectRoot"
   Write-Host "Output: $OutputRoot"
   Write-Host "Direct local-file YouTube scheduling is enabled; Facebook is intentionally excluded."
 
   if (-not $PythonExe) {
-    $pythonCommand = Get-Command python.exe -ErrorAction SilentlyContinue
-    if ($pythonCommand) { $PythonExe = $pythonCommand.Source }
+    $PythonExe = Join-Path $env:LOCALAPPDATA "Python\pythoncore-3.12-64\python.exe"
   }
   if (-not $PythonExe -or -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
     throw "A verified Python 3.12 executable path is required. No Python Launcher fallback is used."
@@ -86,7 +86,6 @@ try {
 
   $runner = Join-Path $ProjectRoot "scripts\run-free-video.ps1"
   if (-not (Test-Path -LiteralPath $runner)) { throw "Video runner not found: $runner" }
-  $started = Get-Date
   $remaining = [math]::Floor($TimeoutMinutes - ((Get-Date) - $started).TotalMinutes)
   $runnerArgs = @("-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",$runner,"-AutoTopic","-CreateMetricoolPackage","-OutputDir",$OutputRoot,"-PythonExe",$PythonExe)
   [void](Invoke-BoundedProcess -FilePath (Join-Path $PSHOME "powershell.exe") -Arguments $runnerArgs -LimitMinutes $remaining -Label "video-render" -WorkingDirectory $ProjectRoot)
