@@ -30,6 +30,13 @@ class PublicationSafetyTests(unittest.TestCase):
             with self.assertRaises(publisher.PublishError):
                 publisher.read_state(path)
 
+    def test_invalid_platform_record_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "publication-state.json"
+            path.write_text('{"platforms": {"youtube": "scheduled"}}', encoding="utf-8")
+            with self.assertRaises(publisher.PublishError):
+                publisher.read_state(path)
+
     def test_youtube_only_check_does_not_require_facebook_token_or_page_id(self) -> None:
         with patch.object(publisher, "YOUTUBE_CLIENT", Mock(is_file=Mock(return_value=True))), patch.object(
             publisher, "YOUTUBE_TOKEN", Mock(is_file=Mock(return_value=True))
