@@ -190,9 +190,16 @@ def read_state(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {"schemaVersion": 1, "platforms": {}}
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return {"schemaVersion": 1, "platforms": {}}
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        raise PublishError(
+            f"Publication state is unreadable ({path.name}); refusing to publish to prevent duplicates: {exc}"
+        ) from None
+    if not isinstance(state, dict) or not isinstance(state.get("platforms"), dict):
+        raise PublishError(
+            f"Publication state has an invalid structure ({path.name}); refusing to publish to prevent duplicates."
+        )
+    return state
 
 
 def write_state(path: Path, state: dict[str, Any]) -> None:
@@ -454,22 +461,27 @@ def reconcile_youtube_upload(package_path: Path, video_id: str, publish_at_text:
     )
 
 
-def check_credentials(page_id: str) -> None:
+def check_credentials(page_id: str, platforms: list[str]) -> None:
+    requested = {platform.strip().lower() for platform in platforms if platform.strip()}
+    if not requested or not requested.issubset({"youtube", "facebook"}):
+        raise PublishError("Platforms must be a non-empty subset of youtube,facebook.")
     problems = []
-    if not YOUTUBE_CLIENT.is_file():
-        problems.append("Google OAuth client JSON missing")
-    if not YOUTUBE_TOKEN.is_file():
-        problems.append("YouTube OAuth not authorized")
-    try:
-        if not facebook_token():
-            problems.append("Facebook Page token missing")
-    except Exception:
-        problems.append("Facebook Page token missing from Windows Credential Manager")
+    if "youtube" in requested:
+        if not YOUTUBE_CLIENT.is_file():
+            problems.append("Google OAuth client JSON missing")
+        if not YOUTUBE_TOKEN.is_file():
+            problems.append("YouTube OAuth not authorized")
+    if "facebook" in requested:
+        if not page_id.isdigit():
+            problems.append("Facebook Page ID must contain digits only.")
+        try:
+            if not facebook_token():
+                problems.append("Facebook Page token missing")
+        except Exception:
+            problems.append("Facebook Page token missing from Windows Credential Manager")
     if problems:
         raise PublishError("Credential setup incomplete: " + "; ".join(problems))
-    if not page_id.isdigit():
-        raise PublishError("Facebook Page ID must contain digits only.")
-    print("SOCIAL_CREDENTIALS_PRESENT")
+    print("PUBLISHING_CREDENTIALS_PRESENT: " + ",".join(sorted(requested)))
 
 
 def main() -> int:
@@ -480,8 +492,9 @@ def main() -> int:
     fb.add_argument("--page-id", default="1574613545729181")
     fb_validate = sub.add_parser("validate-facebook", help="Validate the stored Page token without uploading.")
     fb_validate.add_argument("--page-id", default="1574613545729181")
-    check = sub.add_parser("check", help="Check that local credentials are present.")
+    check = sub.add_parser("check", help="Check credentials for the requested publishing platforms.")
     check.add_argument("--page-id", default="1574613545729181")
+    check.add_argument("--platforms", default="youtube", help="Comma-separated subset of youtube,facebook.")
     reconcile = sub.add_parser("reconcile-youtube", help="Verify an existing upload without uploading again.")
     reconcile.add_argument("--package", required=True)
     reconcile.add_argument("--video-id", required=True)
@@ -490,7 +503,7 @@ def main() -> int:
     pub = sub.add_parser("publish", help="Upload and schedule a prepared local package.")
     pub.add_argument("--package", required=True)
     pub.add_argument("--page-id", default="1574613545729181")
-    pub.add_argument("--platforms", default="youtube,facebook")
+    pub.add_argument("--platforms", default="youtube")
     pub.add_argument("--publish-at", required=True, help="ISO 8601 date/time with timezone offset.")
     args = parser.parse_args()
     try:
@@ -501,7 +514,7 @@ def main() -> int:
         elif args.command == "validate-facebook":
             validate_facebook_token(args.page_id)
         elif args.command == "check":
-            check_credentials(args.page_id)
+            check_credentials(args.page_id, [x.strip().lower() for x in args.platforms.split(",") if x.strip()])
         elif args.command == "reconcile-youtube":
             reconcile_youtube_upload(Path(args.package).expanduser().resolve(), args.video_id, args.publish_at)
         elif args.command == "ensure-youtube-auth":
@@ -556,11 +569,7 @@ def main() -> int:
                 state["platforms"].get(p, {}).get("scheduled") or state["platforms"].get(p, {}).get("success")
                 for p in requested
             )
-            all_platforms_complete = all(
-                state["platforms"].get(p, {}).get("scheduled") or state["platforms"].get(p, {}).get("success")
-                for p in ("youtube", "facebook")
-            )
-            state["status"] = "scheduled" if all_platforms_complete else "partial"
+            state["status"] = "scheduled" if requested_complete else "partial"
             state["scheduledAt"] = publish_at.isoformat()
             state["updatedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             write_state(state_file, state)
