@@ -47,7 +47,7 @@ interface ProbeResult {
 
 // ─── ffmpeg binary resolution ───────────────────────────────────────────────
 
-let cachedFfmpegPath: string | null | undefined
+let cachedFfmpegPath: string | undefined
 
 /**
  * Some serverless images strip the exec bit from traced node_modules files.
@@ -217,7 +217,7 @@ function runFFmpeg(
     proc.stdout.on('data', (d) => (out += d.toString()))
     proc.stderr.on('data', (d) => (err += d.toString()))
     proc.on('error', () => resolve({ stdout: out, stderr: err, code: -1 }))
-    proc.on('close', (code) => resolve({ stdout: out, stderr: err, code }))
+    proc.on('close', (code) => resolve({ stdout: out, stderr: err, code: code ?? -1 }))
   })
 }
 
