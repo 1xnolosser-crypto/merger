@@ -92,7 +92,10 @@ https://YOUR_DOMAIN/mcp
 ```json
 {
   "mcpServers": {
-    "media-gen": { "url": "https://YOUR_DOMAIN/mcp" }
+    "media-gen": {
+      "url": "https://YOUR_DOMAIN/mcp",
+      "headers": { "Authorization": "Bearer <STUDIO_WORKER_TOKEN>" }
+    }
   }
 }
 ```
@@ -112,7 +115,10 @@ https://YOUR_DOMAIN/mcp
 ```json
 {
   "mcpServers": {
-    "media-gen": { "serverUrl": "https://YOUR_DOMAIN/mcp" }
+    "media-gen": {
+      "serverUrl": "https://YOUR_DOMAIN/mcp",
+      "headers": { "Authorization": "Bearer <STUDIO_WORKER_TOKEN>" }
+    }
   }
 }
 ```
@@ -124,7 +130,8 @@ https://YOUR_DOMAIN/mcp
   "mcpServers": {
     "media-gen": {
       "url": "https://YOUR_DOMAIN/mcp",
-      "alwaysAllow": ["generate_image","generate_video","merge_videos","get_task","list_recent_tasks"]
+      "headers": { "Authorization": "Bearer <STUDIO_WORKER_TOKEN>" },
+      "alwaysAllow": ["merge_videos","get_task","list_recent_tasks"]
     }
   }
 }
@@ -133,18 +140,22 @@ https://YOUR_DOMAIN/mcp
 ### GPT Agents SDK (Python)
 
 ```python
+import os
 from agents import Agent, Runner
 from agents.mcp import MCPServerStreamableHttp
 
-mcp = MCPServerStreamableHttp(params={"url": "https://YOUR_DOMAIN/mcp"})
-agent = Agent(name="media-agent", instructions="...", mcp_servers=[mcp])
-result = Runner.run_sync(agent, "ولّد صورة لمدينة ليلية بأمطار")
+mcp = MCPServerStreamableHttp(params={
+    "url": "https://YOUR_DOMAIN/mcp",
+    "headers": {"Authorization": f"Bearer {os.environ['STUDIO_WORKER_TOKEN']}"},
+})
+agent = Agent(name="vyrox-media-agent", instructions="استخدم الدمج واستعلام المهام فقط.", mcp_servers=[mcp])
+result = Runner.run_sync(agent, "اعرض حالة آخر المهام")
 print(result.final_output)
 ```
 
 ### ChatGPT Connectors
 
-في ChatGPT → Settings → Connectors → Add custom connector، الصق رابط `/mcp`.
+إتاحة Custom MCP في ChatGPT تعتمد على الخطة. خطة Free لا تدعم إضافة خادم MCP مخصص مباشرة؛ لا تستخدم الرابط دون ترويسة Bearer ومصادقة مدعومة.
 
 ## نقاط النهاية
 
