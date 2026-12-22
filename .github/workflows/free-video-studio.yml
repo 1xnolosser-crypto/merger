@@ -7,10 +7,14 @@ on:
       - feat/free-hybrid-video-studio
       - fix/vyrox-safe-daily
       - feat/vyrox-direct-local-scheduling
+      - fix/vyrox-ci-triggers-and-validation
+      - fix/vyrox-security-youtube-only-and-quality
   pull_request:
     branches:
       - feat/free-hybrid-video-studio
       - feat/vyrox-direct-local-scheduling
+      - fix/vyrox-ci-triggers-and-validation
+      - fix/vyrox-security-youtube-only-and-quality
 
 permissions:
   contents: read
@@ -28,7 +32,7 @@ jobs:
           python-version: "3.12"
 
       - name: Compile Python scripts
-        run: python -m py_compile scripts/free_video_studio.py scripts/topic_seo_planner.py scripts/publish_social.py tests/test_free_video_studio.py tests/test_topic_seo_planner.py tests/test_facebook_readonly_validation.py
+        run: python -m py_compile scripts/free_video_studio.py scripts/topic_seo_planner.py scripts/publish_social.py tests/test_free_video_studio.py tests/test_topic_seo_planner.py tests/test_facebook_readonly_validation.py tests/test_publisher_safety.py
 
       - name: Validate sample video specification
         run: python -m json.tool examples/free-video-project.json > /dev/null
@@ -47,7 +51,8 @@ jobs:
           $paths = @(
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video.ps1"),
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video-worker.ps1"),
-            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1")
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1"),
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/install-daily-vyrox-task.ps1")
           )
           foreach ($path in $paths) {
             if (-not (Test-Path -LiteralPath $path)) {
