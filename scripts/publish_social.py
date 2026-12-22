@@ -227,7 +227,7 @@ def parse_publish_at(value: str) -> datetime:
     return result
 
 
-def publish_youtube(package: dict[str, Any], video_path: Path, publish_at: datetime) -> str:
+def publish_youtube(package: dict[str, Any], video_path: Path, publish_at: datetime, state_file: Path, state: dict[str, Any]) -> str:
     from googleapiclient.http import MediaFileUpload
     youtube = youtube_service()
     tags = [str(x)[:100] for x in package.get("tags", []) if str(x).strip()]
@@ -265,6 +265,21 @@ def publish_youtube(package: dict[str, Any], video_path: Path, publish_at: datet
     video_id = str(response.get("id") or "")
     if not video_id:
         raise PublishError("YouTube API returned no video ID.")
+    # Persist the provider ID immediately. If processing confirmation is interrupted,
+    # the next run reconciles this upload instead of sending the MP4 again.
+    state.setdefault("platforms", {})["youtube"] = {
+        "scheduled": False,
+        "success": False,
+        "uploaded": True,
+        "uploadId": video_id,
+        "url": "https://www.youtube.com/shorts/" + video_id,
+        "scheduledAtRequested": publish_at.isoformat(),
+        "uploadedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    state["status"] = "partial"
+    state["updatedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    write_state(state_file, state)
+    print("YOUTUBE_UPLOAD_ID_SAVED: " + video_id)
     deadline = time.time() + 600
     while time.time() < deadline:
         details = youtube.videos().list(part="status,processingDetails", id=video_id).execute()
@@ -539,7 +554,12 @@ def main() -> int:
                 print("Scheduling " + platform + " directly from the local MP4...")
                 try:
                     if platform == "youtube":
-                        url = publish_youtube(package, video_path, publish_at)
+                        if previous.get("uploaded") and previous.get("uploadId"):
+                            url = reconcile_youtube_upload(
+                                package_path, str(previous["uploadId"]), publish_at.isoformat()
+                            )
+                        else:
+                            url = publish_youtube(package, video_path, publish_at, state_file, state)
                     else:
                         url = publish_facebook(package, video_path, args.page_id, publish_at)
                 except Exception as exc:
