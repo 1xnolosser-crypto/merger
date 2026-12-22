@@ -55,6 +55,11 @@ jobs:
         run: bun run db:generate
       - name: TypeScript validation
         run: bunx tsc --noEmit
+      - name: Install WebSocket service dependencies
+        working-directory: mini-services/ws-bus
+        run: bun install
+      - name: TypeScript validation for WebSocket service
+        run: ./node_modules/.bin/tsc --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --skipLibCheck --types node mini-services/ws-bus/index.ts
 
   windows-powershell-validation:
     runs-on: windows-2022
