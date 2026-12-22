@@ -199,6 +199,10 @@ def read_state(path: Path) -> dict[str, Any]:
         raise PublishError(
             f"Publication state has an invalid structure ({path.name}); refusing to publish to prevent duplicates."
         )
+    if any(not isinstance(record, dict) for record in state["platforms"].values()):
+        raise PublishError(
+            f"Publication state contains an invalid platform record ({path.name}); refusing to publish to prevent duplicates."
+        )
     return state
 
 
