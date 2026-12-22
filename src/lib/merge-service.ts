@@ -25,7 +25,9 @@ import { tmpdir } from 'os'
 import { randomUUID } from 'crypto'
 import { createRequire } from 'module'
 import { accessSync, constants as fsConstants, copyFileSync, chmodSync, createWriteStream } from 'fs'
-import { Readable } from 'stream'
+import { Readable, Transform } from 'stream'
+import { lookup } from 'dns/promises'
+import { isIP } from 'net'
 
 const TMPFILES_ENDPOINT = 'https://tmpfiles.org/api/v1/upload'
 
@@ -219,22 +221,104 @@ function runFFmpeg(
   })
 }
 
-async function downloadTo(url: string, destPath: string): Promise<number> {
-  const res = await fetch(url, { redirect: 'follow' })
-  if (!res.ok || !res.body) {
-    throw new Error(`download failed: HTTP ${res.status} for ${url}`)
+const MAX_SOURCE_VIDEO_BYTES = 250 * 1024 * 1024
+const MAX_REDIRECTS = 3
+
+function isPublicIpAddress(address: string): boolean {
+  const version = isIP(address)
+  if (version === 4) {
+    const [a, b, c] = address.split('.').map(Number)
+    return !(
+      a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 0 || b === 168 || (b === 88 && c === 99))) ||
+      (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+      (a === 203 && b === 0 && c === 113)
+    )
   }
-  // Node 18+ fetch returns a web ReadableStream; convert to Node stream.
+  if (version === 6) {
+    const normalized = address.toLowerCase()
+    if (normalized === '::' || normalized === '::1') return false
+    if (normalized.startsWith('::ffff:')) return isPublicIpAddress(normalized.slice(7))
+    return !(
+      normalized.startsWith('fc') || normalized.startsWith('fd') ||
+      /^fe[89ab]/.test(normalized) || normalized.startsWith('ff')
+    )
+  }
+  return false
+}
+
+async function assertPublicHttpsUrl(rawUrl: string): Promise<URL> {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    throw new Error('source URL is invalid')
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || (parsed.port && parsed.port !== '443')) {
+    throw new Error('source URL must use public HTTPS without embedded credentials or a custom port')
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('private or local source hosts are not allowed')
+  }
+  const addresses = await lookup(host, { all: true, verbatim: true })
+  if (!addresses.length || addresses.some((entry) => !isPublicIpAddress(entry.address))) {
+    throw new Error('source host resolves to a private, reserved, or non-public IP address')
+  }
+  return parsed
+}
+
+async function downloadTo(url: string, destPath: string): Promise<number> {
+  let currentUrl = url
+  let res: Response | undefined
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    await assertPublicHttpsUrl(currentUrl)
+    res = await fetch(currentUrl, { redirect: 'manual', signal: AbortSignal.timeout(45_000) })
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location')
+      if (!location || redirects === MAX_REDIRECTS) throw new Error('source URL redirected too many times or without a location')
+      currentUrl = new URL(location, currentUrl).toString()
+      continue
+    }
+    break
+  }
+  if (!res || !res.ok || !res.body) {
+    throw new Error(`download failed: HTTP ${res?.status ?? 'unknown'} for source URL`)
+  }
+  const declaredLength = Number(res.headers.get('content-length') || 0)
+  if (declaredLength > MAX_SOURCE_VIDEO_BYTES) throw new Error('source video exceeds the 250 MB limit')
+
   const nodeReadable = Readable.fromWeb(res.body as unknown as import('stream/web').ReadableStream)
-  const ws = createWriteStream(destPath)
+  const ws = createWriteStream(destPath, { flags: 'wx' })
+  let downloaded = 0
+  const limiter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      downloaded += chunk.length
+      if (downloaded > MAX_SOURCE_VIDEO_BYTES) {
+        callback(new Error('source video exceeded the 250 MB download limit'))
+        return
+      }
+      callback(null, chunk)
+    },
+  })
   await new Promise<void>((resolve, reject) => {
-    nodeReadable.pipe(ws)
     nodeReadable.on('error', reject)
+    limiter.on('error', reject)
     ws.on('error', reject)
     ws.on('finish', () => resolve())
+    nodeReadable.pipe(limiter).pipe(ws)
+  }).catch(async (error) => {
+    nodeReadable.destroy()
+    limiter.destroy()
+    ws.destroy()
+    const { rm } = await import('fs/promises')
+    await rm(destPath, { force: true }).catch(() => {})
+    throw error
   })
-  const st = await stat(destPath)
-  return st.size
+  return downloaded
 }
 
 async function uploadToHost(
@@ -343,6 +427,7 @@ export async function mergeVideos(opts: MergeOptions): Promise<MergeResult> {
 
   const ffmpegBin = await resolveFfmpegPath()
 
+  const safeOutName = (outName || 'merged').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 80) || 'merged'
   const jobDir = join(tmpdir(), `mcp-merge-${randomUUID()}`)
   await mkdir(jobDir, { recursive: true })
 
@@ -391,7 +476,7 @@ export async function mergeVideos(opts: MergeOptions): Promise<MergeResult> {
         'utf8',
       )
 
-      const outFile = join(jobDir, `${outName || 'merged'}.mp4`)
+      const outFile = join(jobDir, `${safeOutName}.mp4`)
       const result = await runFFmpeg(ffmpegBin, [
         '-f', 'concat', '-safe', '0',
         '-i', listFile,
@@ -471,7 +556,8 @@ async function finalize(
   if (st.size === 0) {
     throw new Error('merged file is empty')
   }
-  const url = await uploadToHost(outFile, `${outName || 'merged'}.mp4`)
+  const safeFilename = (outName || 'merged').replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '').slice(0, 80) || 'merged'
+  const url = await uploadToHost(outFile, `${safeFilename}.mp4`)
   opts.onProgress?.({ stage: 'done', progress: 100, message: 'اكتمل الدمج' })
   const uploadResult: UploadResult = { url }
   void uploadResult
