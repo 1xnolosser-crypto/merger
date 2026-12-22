@@ -7,7 +7,7 @@ import { KeysTab } from '@/components/mcp/KeysTab'
 import { TasksTab } from '@/components/mcp/TasksTab'
 import { ConnectionTab } from '@/components/mcp/ConnectionTab'
 import { StudioTab } from '@/components/mcp/StudioTab'
-import { Zap, Github } from 'lucide-react'
+import { Zap, Github, LogOut } from 'lucide-react'
 
 interface ApiKey {
   id: string
@@ -27,8 +27,13 @@ export default function Home() {
   const [tab, setTab] = useState('overview')
   const [keys, setKeys] = useState<ApiKey[]>([])
   const [keysLoading, setKeysLoading] = useState(true)
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null)
+  const [accessToken, setAccessToken] = useState('')
+  const [authError, setAuthError] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
 
   const loadKeys = useCallback(async () => {
+    if (!authenticated) return
     try {
       const res = await fetch('/api/keys')
       const data = await res.json()
@@ -38,14 +43,88 @@ export default function Home() {
     } finally {
       setKeysLoading(false)
     }
+  }, [authenticated])
+
+  useEffect(() => {
+    fetch('/api/session', { cache: 'no-store' })
+      .then((res) => setAuthenticated(res.ok))
+      .catch(() => setAuthenticated(false))
   }, [])
 
   useEffect(() => {
-    loadKeys()
-  }, [loadKeys])
+    if (authenticated) loadKeys()
+  }, [authenticated, loadKeys])
+
+  const handleLogin = async () => {
+    setAuthBusy(true)
+    setAuthError('')
+    try {
+      const res = await fetch('/api/session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: accessToken }),
+      })
+      if (!res.ok) {
+        setAuthError('رمز الوصول غير صحيح أو لم يُضبط في Vercel.')
+        return
+      }
+      setAccessToken('')
+      setAuthenticated(true)
+    } catch {
+      setAuthError('تعذر الاتصال بالخادم. حاول مرة أخرى.')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    await fetch('/api/session', { method: 'DELETE' }).catch(() => {})
+    setAuthenticated(false)
+    setKeys([])
+    setTab('overview')
+  }
 
   const activeCount = keys.filter((k) => k.status === 'active').length
   const totalCount = keys.length
+
+  if (authenticated === null) {
+    return <main dir="rtl" className="min-h-screen grid place-items-center bg-background text-muted-foreground">جارٍ التحقق من صلاحية الوصول…</main>
+  }
+
+  if (!authenticated) {
+    return (
+      <main dir="rtl" className="min-h-screen grid place-items-center bg-background px-4">
+        <form
+          className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-sm space-y-4"
+          onSubmit={(event) => { event.preventDefault(); void handleLogin() }}
+        >
+          <div className="flex items-center gap-3">
+            <div className="rounded-lg bg-primary/15 p-2 text-primary"><Zap size={20} /></div>
+            <div>
+              <h1 className="text-lg font-bold">VYROX — تسجيل الدخول</h1>
+              <p className="text-xs text-muted-foreground">لوحة التحكم محمية برمز وصول خاص.</p>
+            </div>
+          </div>
+          <label htmlFor="studio-access-token" className="block text-sm font-medium">رمز الوصول</label>
+          <input
+            id="studio-access-token"
+            type="password"
+            autoComplete="current-password"
+            value={accessToken}
+            onChange={(event) => setAccessToken(event.target.value)}
+            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm"
+            placeholder="أدخل STUDIO_WORKER_TOKEN"
+            required
+          />
+          {authError && <p role="alert" className="text-sm text-destructive">{authError}</p>}
+          <button type="submit" disabled={authBusy || accessToken.length === 0} className="w-full rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+            {authBusy ? 'جارٍ التحقق…' : 'دخول'}
+          </button>
+          <p className="text-xs text-muted-foreground">يُحفظ الرمز في Cookie محمية HttpOnly لمدة 8 ساعات، ولا يُخزّن في JavaScript أو المستودع.</p>
+        </form>
+      </main>
+    )
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -69,6 +148,9 @@ export default function Home() {
             <span className="text-muted-foreground">
               المفاتيح: <span className="text-foreground font-medium nums">{activeCount}</span>/{totalCount}
             </span>
+            <button type="button" onClick={handleLogout} className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 hover:bg-muted" aria-label="تسجيل الخروج">
+              <LogOut size={13} /> خروج
+            </button>
           </div>
         </div>
       </header>
