@@ -135,9 +135,9 @@ export default function Home() {
             <Zap size={20} />
           </div>
           <div className="flex-1 min-w-0">
-            <h1 className="text-base font-bold leading-tight">خادم MCP لتوليد الوسائط</h1>
+            <h1 className="text-base font-bold leading-tight">VYROX — إدارة الوسائط</h1>
             <p className="text-xs text-muted-foreground">
-              توليد الصور · توليد الفيديو بصوت · دمج المقاطع
+              إدارة المهام · دمج المقاطع · الاستوديو المحلي
             </p>
           </div>
           <div className="hidden sm:flex items-center gap-2 text-xs">
