@@ -190,9 +190,14 @@ def read_state(path: Path) -> dict[str, Any]:
     if not path.exists():
         return {"schemaVersion": 1, "platforms": {}}
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"))
-    except Exception:
-        return {"schemaVersion": 1, "platforms": {}}
+        state = json.loads(path.read_text(encoding="utf-8-sig"))
+    except Exception as exc:
+        raise PublishError(
+            f"Publication state is unreadable ({exc}). Refusing to upload again until it is repaired."
+        ) from None
+    if not isinstance(state, dict) or not isinstance(state.get("platforms", {}), dict):
+        raise PublishError("Publication state has an invalid structure. Refusing another upload.")
+    return state
 
 
 def write_state(path: Path, state: dict[str, Any]) -> None:
@@ -220,7 +225,7 @@ def parse_publish_at(value: str) -> datetime:
     return result
 
 
-def publish_youtube(package: dict[str, Any], video_path: Path, publish_at: datetime) -> str:
+def publish_youtube(package: dict[str, Any], video_path: Path, publish_at: datetime, package_path: Path) -> str:
     from googleapiclient.http import MediaFileUpload
     youtube = youtube_service()
     tags = [str(x)[:100] for x in package.get("tags", []) if str(x).strip()]
@@ -258,6 +263,25 @@ def publish_youtube(package: dict[str, Any], video_path: Path, publish_at: datet
     video_id = str(response.get("id") or "")
     if not video_id:
         raise PublishError("YouTube API returned no video ID.")
+    # Persist the YouTube video ID immediately after the upload response. If later
+    # processing or schedule verification fails, the next run reconciles this ID
+    # instead of uploading the same MP4 again.
+    state_file = state_path(package_path)
+    state = read_state(state_file)
+    state.setdefault("platforms", {})
+    state["platforms"]["youtube"] = {
+        "scheduled": False,
+        "success": False,
+        "uploaded": True,
+        "uploadId": video_id,
+        "url": "https://www.youtube.com/shorts/" + video_id,
+        "uploadReturnedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "scheduledAtRequested": publish_at.isoformat(),
+    }
+    state["status"] = "partial"
+    state["updatedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    write_state(state_file, state)
+    print("YOUTUBE_UPLOAD_ID_SAVED_BEFORE_PROCESSING: " + video_id)
     deadline = time.time() + 600
     while time.time() < deadline:
         details = youtube.videos().list(part="status,processingDetails", id=video_id).execute()
@@ -454,22 +478,27 @@ def reconcile_youtube_upload(package_path: Path, video_id: str, publish_at_text:
     )
 
 
-def check_credentials(page_id: str) -> None:
+def check_credentials(page_id: str, platforms: str) -> None:
+    requested = [x.strip().lower() for x in platforms.split(",") if x.strip()]
+    if not requested or any(p not in {"youtube", "facebook"} for p in requested):
+        raise PublishError("Credential platforms must be a comma-separated subset of youtube,facebook.")
     problems = []
-    if not YOUTUBE_CLIENT.is_file():
-        problems.append("Google OAuth client JSON missing")
-    if not YOUTUBE_TOKEN.is_file():
-        problems.append("YouTube OAuth not authorized")
-    try:
-        if not facebook_token():
-            problems.append("Facebook Page token missing")
-    except Exception:
-        problems.append("Facebook Page token missing from Windows Credential Manager")
+    if "youtube" in requested:
+        if not YOUTUBE_CLIENT.is_file():
+            problems.append("Google OAuth client JSON missing")
+        if not YOUTUBE_TOKEN.is_file():
+            problems.append("YouTube OAuth not authorized")
+    if "facebook" in requested:
+        try:
+            if not facebook_token():
+                problems.append("Facebook Page token missing")
+        except Exception:
+            problems.append("Facebook Page token missing from Windows Credential Manager")
+        if not page_id.isdigit():
+            problems.append("Facebook Page ID must contain digits only")
     if problems:
         raise PublishError("Credential setup incomplete: " + "; ".join(problems))
-    if not page_id.isdigit():
-        raise PublishError("Facebook Page ID must contain digits only.")
-    print("SOCIAL_CREDENTIALS_PRESENT")
+    print("SOCIAL_CREDENTIALS_PRESENT: " + ",".join(requested))
 
 
 def main() -> int:
@@ -480,8 +509,9 @@ def main() -> int:
     fb.add_argument("--page-id", default="1574613545729181")
     fb_validate = sub.add_parser("validate-facebook", help="Validate the stored Page token without uploading.")
     fb_validate.add_argument("--page-id", default="1574613545729181")
-    check = sub.add_parser("check", help="Check that local credentials are present.")
+    check = sub.add_parser("check", help="Check that selected platform credentials are present.")
     check.add_argument("--page-id", default="1574613545729181")
+    check.add_argument("--platforms", default="youtube,facebook")
     reconcile = sub.add_parser("reconcile-youtube", help="Verify an existing upload without uploading again.")
     reconcile.add_argument("--package", required=True)
     reconcile.add_argument("--video-id", required=True)
@@ -501,7 +531,7 @@ def main() -> int:
         elif args.command == "validate-facebook":
             validate_facebook_token(args.page_id)
         elif args.command == "check":
-            check_credentials(args.page_id)
+            check_credentials(args.page_id, args.platforms)
         elif args.command == "reconcile-youtube":
             reconcile_youtube_upload(Path(args.package).expanduser().resolve(), args.video_id, args.publish_at)
         elif args.command == "ensure-youtube-auth":
@@ -526,18 +556,30 @@ def main() -> int:
                 print("Scheduling " + platform + " directly from the local MP4...")
                 try:
                     if platform == "youtube":
-                        url = publish_youtube(package, video_path, publish_at)
+                        if previous.get("uploaded") or previous.get("uploadId"):
+                            existing_id = str(previous.get("uploadId") or "")
+                            if not existing_id:
+                                raise PublishError(
+                                    "A previous YouTube upload was recorded without a video ID. "
+                                    "Manual reconciliation is required; no duplicate upload was attempted."
+                                )
+                            print("YOUTUBE_PREVIOUS_UPLOAD_FOUND: reconciling " + existing_id)
+                            url = reconcile_youtube_upload(package_path, existing_id, args.publish_at)
+                        else:
+                            url = publish_youtube(package, video_path, publish_at, package_path)
                     else:
                         url = publish_facebook(package, video_path, args.page_id, publish_at)
                 except Exception as exc:
                     message = str(exc).strip() or exc.__class__.__name__
                     platform_errors[platform] = message
-                    state["platforms"][platform] = {
+                    failure_state = dict(state["platforms"].get(platform, {}))
+                    failure_state.update({
                         "scheduled": False,
                         "success": False,
                         "error": message[:2000],
                         "attemptedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                    }
+                    })
+                    state["platforms"][platform] = failure_state
                     write_state(state_file, state)
                     print(platform.upper() + "_SCHEDULING_FAILED: " + message, file=sys.stderr)
                     # Continue to the other platform. A later retry skips any platform
@@ -556,11 +598,8 @@ def main() -> int:
                 state["platforms"].get(p, {}).get("scheduled") or state["platforms"].get(p, {}).get("success")
                 for p in requested
             )
-            all_platforms_complete = all(
-                state["platforms"].get(p, {}).get("scheduled") or state["platforms"].get(p, {}).get("success")
-                for p in ("youtube", "facebook")
-            )
-            state["status"] = "scheduled" if all_platforms_complete else "partial"
+            state["requestedPlatforms"] = requested
+            state["status"] = "scheduled" if requested_complete else "partial"
             state["scheduledAt"] = publish_at.isoformat()
             state["updatedAt"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             write_state(state_file, state)
