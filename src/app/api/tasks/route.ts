@@ -3,11 +3,13 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { refreshTaskFromProvider } from '@/lib/task-worker'
+import { isAuthorizedStudioRequest } from '@/lib/studio-auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: Request) {
+  if (!isAuthorizedStudioRequest(req)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
   const url = new URL(req.url)
   const limit = Math.min(Number(url.searchParams.get('limit') || '50'), 200)
   const status = url.searchParams.get('status')

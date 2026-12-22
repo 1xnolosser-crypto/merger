@@ -4,9 +4,6 @@ const nextConfig: NextConfig = {
   // standalone output is only needed for the local sandbox runner
   // (`bun .next/standalone/server.js`); Vercel builds its own output.
   output: process.env.VERCEL ? undefined : "standalone",
-  typescript: {
-    ignoreBuildErrors: true,
-  },
   reactStrictMode: false,
   // Keep the static ffmpeg binary out of the JS bundle and require it at
   // runtime (serverless-friendly; falls back to PATH `ffmpeg` locally).

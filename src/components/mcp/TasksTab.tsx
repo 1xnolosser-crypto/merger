@@ -82,6 +82,7 @@ export function TasksTab() {
     const sock = io(WS_URL, {
       path: '/',
       transports: ['websocket', 'polling'],
+      withCredentials: true,
       reconnection: true,
       reconnectionAttempts: 5,
     })
@@ -175,7 +176,7 @@ export function TasksTab() {
         <CardContent className="p-0">
           {running.length === 0 ? (
             <div className="p-6 text-center text-muted-foreground text-sm">
-              لا توجد مهام نشطة حاليًا. جرّب الأدوات من عميل MCP لبدء التوليد.
+              لا توجد مهام نشطة حاليًا. استخدم دمج المقاطع من عميل MCP الموثّق أو شغّل الاستوديو المحلي.
             </div>
           ) : (
             <div className="divide-y divide-border">

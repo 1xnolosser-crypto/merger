@@ -2,6 +2,7 @@
 
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { isAuthorizedStudioRequest } from '@/lib/studio-auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -10,6 +11,7 @@ export async function PATCH(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  if (!isAuthorizedStudioRequest(req)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
   const { id } = await params
   let body: {
     label?: string
@@ -36,9 +38,10 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  if (!isAuthorizedStudioRequest(req)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
   const { id } = await params
   try {
     await db.apiKey.delete({ where: { id } })

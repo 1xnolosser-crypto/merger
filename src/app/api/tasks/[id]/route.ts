@@ -3,14 +3,16 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { refreshTaskFromProvider } from '@/lib/task-worker'
+import { isAuthorizedStudioRequest } from '@/lib/studio-auth'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export async function GET(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  if (!isAuthorizedStudioRequest(req)) return NextResponse.json({ error: 'Unauthorized.' }, { status: 401 })
   const { id } = await params
   // On-demand provider refresh — keeps tasks moving on serverless.
   await refreshTaskFromProvider(id).catch(() => {})

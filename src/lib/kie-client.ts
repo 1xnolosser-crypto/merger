@@ -182,17 +182,20 @@ function extractUrl(data: NonNullable<RecordInfoResponse['data']>): string | nul
       // resultJson wasn't valid JSON
     }
   }
-  // 2) Older formats
-  if (typeof data.result === 'string') return data.result
-  if (Array.isArray(data.result) && data.result.length > 0) {
-    const first = data.result[0]
+  // 2) Older formats. Narrow from unknown because provider payloads vary.
+  const legacyResult: unknown = data.result
+  if (typeof legacyResult === 'string') return legacyResult
+  if (Array.isArray(legacyResult) && legacyResult.length > 0) {
+    const first: unknown = legacyResult[0]
     if (typeof first === 'string') return first
-    if (first && typeof first === 'object' && typeof first.url === 'string') {
-      return first.url
+    if (first && typeof first === 'object' && 'url' in first) {
+      const url = (first as { url?: unknown }).url
+      if (typeof url === 'string') return url
     }
   }
-  if (data.result && typeof data.result === 'object' && typeof data.result.url === 'string') {
-    return data.result.url
+  if (legacyResult && typeof legacyResult === 'object' && 'url' in legacyResult) {
+    const url = (legacyResult as { url?: unknown }).url
+    if (typeof url === 'string') return url
   }
   if (typeof data.resultUrl === 'string') return data.resultUrl
   if (data.output && typeof data.output.url === 'string') return data.output.url

@@ -7,10 +7,14 @@ on:
       - feat/free-hybrid-video-studio
       - fix/vyrox-safe-daily
       - feat/vyrox-direct-local-scheduling
+      - fix/vyrox-ci-triggers-and-validation
+      - fix/vyrox-security-youtube-only-and-quality
   pull_request:
     branches:
       - feat/free-hybrid-video-studio
       - feat/vyrox-direct-local-scheduling
+      - fix/vyrox-ci-triggers-and-validation
+      - fix/vyrox-security-youtube-only-and-quality
 
 permissions:
   contents: read
@@ -28,13 +32,34 @@ jobs:
           python-version: "3.12"
 
       - name: Compile Python scripts
-        run: python -m py_compile scripts/free_video_studio.py scripts/topic_seo_planner.py scripts/publish_social.py tests/test_free_video_studio.py tests/test_topic_seo_planner.py tests/test_facebook_readonly_validation.py
+        run: python -m py_compile scripts/free_video_studio.py scripts/topic_seo_planner.py scripts/publish_social.py tests/test_free_video_studio.py tests/test_topic_seo_planner.py tests/test_facebook_readonly_validation.py tests/test_publisher_safety.py
 
       - name: Validate sample video specification
         run: python -m json.tool examples/free-video-project.json > /dev/null
 
       - name: Run free-studio unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
+
+  web-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Generate Prisma client
+        run: bun run db:generate
+      - name: TypeScript validation
+        run: bunx tsc --noEmit
+      - name: Install WebSocket service dependencies
+        working-directory: mini-services/ws-bus
+        run: bun install
+      - name: TypeScript validation for WebSocket service
+        run: ./node_modules/.bin/tsc --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --skipLibCheck --types node mini-services/ws-bus/index.ts
 
   windows-powershell-validation:
     runs-on: windows-2022
@@ -47,7 +72,8 @@ jobs:
           $paths = @(
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video.ps1"),
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video-worker.ps1"),
-            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1")
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1"),
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/install-daily-vyrox-task.ps1")
           )
           foreach ($path in $paths) {
             if (-not (Test-Path -LiteralPath $path)) {

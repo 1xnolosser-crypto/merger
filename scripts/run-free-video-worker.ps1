@@ -6,7 +6,7 @@ param(
   [ValidateSet("any", "science", "technology")][string]$TopicCategory = "any",
   [string]$TopicHistoryPath = (Join-Path $PSScriptRoot "..\topic-history.txt"),
   [string]$PythonExe,
-  [switch]$CreateMetricoolPackage
+  [switch]$CreatePublishPackage
 )
 
 $ErrorActionPreference = "Stop"
@@ -156,7 +156,7 @@ Write-Host ("Local MP4: " + $finalVideo.FullName)
 Write-Host ("File size: " + [math]::Round($finalVideo.Length / 1MB, 2) + " MB")
 
 # Build a deterministic SEO/social handoff package only when explicitly requested.
-if ($CreateMetricoolPackage) {
+if ($CreatePublishPackage) {
 $spec = Get-Content -LiteralPath $SpecPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $title = [string]$spec.title
 $narration = @($spec.scenes | ForEach-Object { ([string]$_.narration).Trim() }) -join " "
@@ -186,12 +186,12 @@ $package = [ordered]@{
   localVideoPath = $finalVideo.FullName
   fileSizeBytes = [long]$finalVideo.Length
   attributionFile = $attribution
-  platforms = @("youtube_short", "facebook_reel")
+  platforms = @("youtube_short")
   publication = @{ timezone = "Africa/Cairo"; requiresDirectPlatformScheduling = $true }
 }
-$packagePath = Join-Path $finalVideo.DirectoryName "metricool-publish-package.json"
+$packagePath = Join-Path $finalVideo.DirectoryName "direct-publish-package.json"
 $package | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $packagePath -Encoding UTF8
 Write-Host "PUBLISH PACKAGE CREATED" -ForegroundColor Green
-Write-Host ("Metricool package: " + $packagePath)
+Write-Host ("Direct publishing package: " + $packagePath)
 Write-Host "The package contains the local MP4 path, SEO title, caption, hashtags, tags and image attribution."
 }

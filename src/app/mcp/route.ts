@@ -4,6 +4,11 @@
 // Stateless + JSON mode — see src/lib/mcp-server.ts.
 
 import { handleMcpRequest } from '@/lib/mcp-server'
+import { isAuthorizedStudioRequest } from '@/lib/studio-auth'
+
+function unauthorized(): Response {
+  return Response.json({ error: 'Unauthorized. A valid Bearer token is required.' }, { status: 401 })
+}
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -12,13 +17,16 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 300
 
 export async function POST(req: Request) {
+  if (!isAuthorizedStudioRequest(req)) return unauthorized()
   return handleMcpRequest(req)
 }
 
 export async function GET(req: Request) {
+  if (!isAuthorizedStudioRequest(req)) return unauthorized()
   return handleMcpRequest(req)
 }
 
 export async function DELETE(req: Request) {
+  if (!isAuthorizedStudioRequest(req)) return unauthorized()
   return handleMcpRequest(req)
 }

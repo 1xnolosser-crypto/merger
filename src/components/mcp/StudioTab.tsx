@@ -5,9 +5,9 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Film, Download, BookOpen, ShieldCheck, Terminal } from 'lucide-react'
 
-const guideUrl = 'https://github.com/1xnolosser-crypto/merger/blob/feat/free-hybrid-video-studio/docs/free-video-studio-ar.md'
-const exampleUrl = 'https://raw.githubusercontent.com/1xnolosser-crypto/merger/feat/free-hybrid-video-studio/examples/free-video-project.json'
-const repoUrl = 'https://github.com/1xnolosser-crypto/merger/tree/feat/free-hybrid-video-studio'
+const guideUrl = 'https://github.com/1xnolosser-crypto/merger/blob/fix/vyrox-security-youtube-only-and-quality/docs/free-video-studio-ar.md'
+const exampleUrl = 'https://raw.githubusercontent.com/1xnolosser-crypto/merger/fix/vyrox-security-youtube-only-and-quality/examples/free-video-project.json'
+const repoUrl = 'https://github.com/1xnolosser-crypto/merger/tree/fix/vyrox-security-youtube-only-and-quality'
 
 export function StudioTab() {
   return (
@@ -18,7 +18,7 @@ export function StudioTab() {
           <div className="space-y-1">
             <div className="font-semibold text-sm">المسار المجاني المحلي المعتمد</div>
             <p className="text-xs text-muted-foreground">
-              لا Agnes، لا KIE، لا مفاتيح API، لا أرصدة ولا اشتراكات. تتم معالجة الفيديو على جهاز Windows باستخدام FFmpeg.
+              لا مزود توليد مدفوع ولا أرصدة أو اشتراكات. تتم معالجة الفيديو على جهاز Windows باستخدام FFmpeg.
             </p>
             <div className="flex flex-wrap gap-2 pt-1">
               <Badge variant="outline">Wikimedia Commons</Badge>

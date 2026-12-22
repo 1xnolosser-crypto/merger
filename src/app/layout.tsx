@@ -3,9 +3,9 @@ import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
-  title: "خادم MCP لتوليد الوسائط",
+  title: "VYROX — لوحة إدارة الوسائط",
   description:
-    "خادم MCP واحد يجمع توليد الصور والفيديو ودمج المقاطع في أداة واحدة. يدعم ChatGPT Connectors و Claude Desktop و Cursor و Windsurf و Cline.",
+    "لوحة تحكم محمية لإدارة مهام الوسائط ودمج المقاطع ومتابعة استوديو الفيديو المحلي.",
 };
 
 export default function RootLayout({

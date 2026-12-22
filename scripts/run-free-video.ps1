@@ -5,8 +5,8 @@ param(
     [switch]$AutoTopic,
     [string]$TopicHistoryPath,
     [string]$PythonExe,
-    [switch]$SkipMetricoolPackage,
-    [switch]$CreateMetricoolPackage,
+    [switch]$SkipPublishPackage,
+    [switch]$CreatePublishPackage,
     [ValidateSet("any", "science", "technology")][string]$TopicCategory = "any",
     [ValidateRange(1, 3)][int]$MaxAttempts = 2,
     [ValidateRange(5, 180)][int]$MaxRuntimeMinutes = 90
@@ -19,7 +19,7 @@ $env:PYTHONUTF8 = "1"
 $projectScripts = $PSScriptRoot
 $actualRunner = Join-Path $projectScripts "run-free-video.actual.ps1"
 $tempRunner = $actualRunner + ".download"
-$runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/feat/vyrox-direct-local-scheduling/scripts/run-free-video-worker.ps1"
+$runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/fix/vyrox-security-youtube-only-and-quality/scripts/run-free-video-worker.ps1"
 $projectRoot = Split-Path -Parent $projectScripts
 if (-not $PythonExe -or -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
     throw "A verified Python 3.12 executable path must be supplied."
@@ -47,7 +47,7 @@ try {
     if ($runnerText -match '[^\x00-\x7F]') { throw "Worker source is not ASCII-only." }
     if ($runnerText -notmatch 'LOCAL VIDEO READY' -or
         $runnerText -notmatch 'PYTHONIOENCODING' -or
-        $runnerText -notmatch 'CreateMetricoolPackage' -or
+        $runnerText -notmatch 'CreatePublishPackage' -or
         $runnerText -notmatch 'TopicHistoryPath' -or
         $runnerText -notmatch 'PythonExe' -or
         $runnerText -match 'py -3\.12|pip install') {
@@ -91,8 +91,8 @@ try {
         if ($AutoTopic) {
             $workerArgs += @("-AutoTopic", "-TopicCategory", $TopicCategory, "-TopicHistoryPath", $TopicHistoryPath)
         }
-        if ($CreateMetricoolPackage -and -not $SkipMetricoolPackage) {
-            $workerArgs += "-CreateMetricoolPackage"
+        if ($CreatePublishPackage -and -not $SkipPublishPackage) {
+            $workerArgs += "-CreatePublishPackage"
         }
         $argLine = ($workerArgs | ForEach-Object { '"' + ([string]$_).Replace('"', '\"') + '"' }) -join " "
         Write-Host ("VIDEO_ATTEMPT: {0}/{1}" -f $attempt, $MaxAttempts)
@@ -114,8 +114,8 @@ try {
         if (Test-Path $stdout) { $combined += Get-Content -LiteralPath $stdout -Raw -ErrorAction SilentlyContinue }
         if (Test-Path $stderr) { $combined += [Environment]::NewLine + (Get-Content -LiteralPath $stderr -Raw -ErrorAction SilentlyContinue) }
         if ($combined) { Write-Host $combined }
-        $packageConfirmed = (-not $CreateMetricoolPackage) -or
-            ($combined -match 'PUBLISH PACKAGE CREATED' -and $combined -match 'metricool-publish-package.json')
+        $packageConfirmed = (-not $CreatePublishPackage) -or
+            ($combined -match 'PUBLISH PACKAGE CREATED' -and $combined -match 'direct-publish-package.json')
 
         if ($lastCode -eq 0 -and $combined -match 'LOCAL VIDEO READY' -and $packageConfirmed) {
             Write-Host "VYROX_LOCAL_VIDEO_RENDER_AND_HANDOFF_CONFIRMED"
@@ -139,4 +139,4 @@ finally {
 }
 # ASCII-only bootstrap for Windows PowerShell 5.1. Arabic remains in UTF-8 topic files.
 # The worker is downloaded to a temporary file, syntax-checked, then atomically installed.
-# The manual video action remains supported; daily mode explicitly requests a unique topic and publish package.
+# The manual video action remains supported; daily mode explicitly requests a unique topic and direct-publishing package.

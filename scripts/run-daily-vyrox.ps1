@@ -2,8 +2,6 @@
 param(
   [string]$ProjectRoot = (Split-Path -Parent $PSScriptRoot),
   [string]$OutputRoot = "",
-  [int]$TimeoutMinutes = 180,
-  [string]$FacebookPageId = "1574613545729181",
   [string]$PublishAt = "",
   [string]$PythonExe = ""
 )
@@ -24,7 +22,7 @@ try {
   Write-Host "VYROX DAILY PRODUCTION + PUBLISH RUN: $(Get-Date -Format o)"
   Write-Host "Project: $ProjectRoot"
   Write-Host "Output: $OutputRoot"
-  Write-Host "Direct local-file publishing is enabled; ImageKit is not used."
+  Write-Host "Direct local-file YouTube publishing is enabled."
 
   if (-not $PythonExe) {
     $pythonCommand = Get-Command python.exe -ErrorAction SilentlyContinue
@@ -43,24 +41,19 @@ try {
 
   $publisher = Join-Path $ProjectRoot "scripts\publish_social.py"
   if (-not (Test-Path -LiteralPath $publisher)) { throw "Social publisher is missing: $publisher" }
-  Write-Host "Checking local YouTube and Facebook credential presence before rendering..."
-  & $PythonExe $publisher check --page-id $FacebookPageId
+  Write-Host "Checking YouTube credentials before rendering..."
+  & $PythonExe $publisher check --platforms youtube
   if ($LASTEXITCODE -ne 0) {
-    throw "Social publishing credentials are incomplete. No video was rendered."
-  }
-  Write-Host "Validating Facebook Page token with a read-only Page lookup..."
-  & $PythonExe $publisher validate-facebook --page-id $FacebookPageId
-  if ($LASTEXITCODE -ne 0) {
-    throw "Facebook Page token validation failed. No video was rendered or uploaded."
+    throw "YouTube publishing credentials are incomplete. No video was rendered."
   }
 
   $runner = Join-Path $ProjectRoot "scripts\run-free-video.ps1"
   if (-not (Test-Path -LiteralPath $runner)) { throw "Video runner not found: $runner" }
   $started = Get-Date
-  & $runner -AutoTopic -CreateMetricoolPackage -OutputDir $OutputRoot -PythonExe $PythonExe
+  & $runner -AutoTopic -CreatePublishPackage -OutputDir $OutputRoot -PythonExe $PythonExe
   $exitCode = $LASTEXITCODE
   if ($exitCode -ne 0) { throw "Video workflow failed with exit code $exitCode. See this log." }
-  $package = Get-ChildItem -LiteralPath $OutputRoot -Filter "metricool-publish-package.json" -Recurse -File |
+  $package = Get-ChildItem -LiteralPath $OutputRoot -Filter "direct-publish-package.json" -Recurse -File |
     Where-Object { $_.LastWriteTime -ge $started.AddMinutes(-1) } |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
   if (-not $package) { throw "No fresh publishing package was created during this run." }
@@ -78,14 +71,16 @@ try {
     $PublishAt = [TimeZoneInfo]::ConvertTimeToUtc($targetEgypt, $egyptZone).ToString("yyyy-MM-ddTHH:mm:ssZ")
   }
   Write-Host ("Scheduling directly from the local MP4 for: " + $PublishAt)
-  & $PythonExe $publisher publish --package $package.FullName --page-id $FacebookPageId --platforms "youtube,facebook" --publish-at $PublishAt
+  & $PythonExe $publisher publish --package $package.FullName --platforms "youtube" --publish-at $PublishAt
   $publishCode = $LASTEXITCODE
   if ($publishCode -ne 0) { throw "One or more social platforms did not confirm scheduling. The per-package publication-state file prevents retrying already-confirmed platforms." }
   $statePath = Join-Path $package.DirectoryName "publication-state.json"
   if (-not (Test-Path -LiteralPath $statePath)) { throw "Publisher returned success but publication-state.json is missing." }
   $state = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json
-  if ($state.status -ne "scheduled") { throw "Scheduling state is not fully confirmed: $($state.status)" }
-  Write-Host "ALL_REQUESTED_PLATFORMS_SCHEDULED"
+  if ($state.status -ne "scheduled" -or -not ($state.platforms.youtube.scheduled -or $state.platforms.youtube.success)) {
+    throw "YouTube scheduling is not confirmed: $($state.status)"
+  }
+  Write-Host "YOUTUBE_SCHEDULED_CONFIRMED"
   $summary = [ordered]@{
     runId = $stamp
     startedAt = $started.ToString("o")
@@ -96,13 +91,11 @@ try {
     package = $package.FullName
     scheduledAt = $state.scheduledAt
     youtubeUrl = $state.platforms.youtube.url
-    facebookUrl = $state.platforms.facebook.url
     log = $log
   }
   $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $logDir "$stamp-result.json") -Encoding UTF8
-  Write-Host "VYROX_DAILY_RUN_SCHEDULED_SUCCESSFULLY" -ForegroundColor Green
+  Write-Host "VYROX_DAILY_RUN_YOUTUBE_SCHEDULED_SUCCESSFULLY" -ForegroundColor Green
   Write-Host ("Scheduled YouTube Short: " + $state.platforms.youtube.url)
-  Write-Host ("Scheduled Facebook Reel: " + $state.platforms.facebook.url)
   exit 0
 }
 catch {
