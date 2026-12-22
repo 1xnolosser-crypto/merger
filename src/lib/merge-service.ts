@@ -222,6 +222,7 @@ function runFFmpeg(
 }
 
 const MAX_SOURCE_VIDEO_BYTES = 250 * 1024 * 1024
+const MAX_TOTAL_SOURCE_BYTES = 1024 * 1024 * 1024
 const MAX_REDIRECTS = 3
 
 function isPublicIpAddress(address: string): boolean {
@@ -242,6 +243,7 @@ function isPublicIpAddress(address: string): boolean {
     const normalized = address.toLowerCase()
     if (normalized === '::' || normalized === '::1') return false
     if (normalized.startsWith('::ffff:')) return isPublicIpAddress(normalized.slice(7))
+    if (!/^[23]/.test(normalized) || normalized.startsWith('2001:db8:')) return false
     return !(
       normalized.startsWith('fc') || normalized.startsWith('fd') ||
       /^fe[89ab]/.test(normalized) || normalized.startsWith('ff')
@@ -271,7 +273,7 @@ async function assertPublicHttpsUrl(rawUrl: string): Promise<URL> {
   return parsed
 }
 
-async function downloadTo(url: string, destPath: string): Promise<number> {
+async function downloadTo(url: string, destPath: string, maxBytes = MAX_SOURCE_VIDEO_BYTES): Promise<number> {
   let currentUrl = url
   let res: Response | undefined
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
@@ -289,7 +291,7 @@ async function downloadTo(url: string, destPath: string): Promise<number> {
     throw new Error(`download failed: HTTP ${res?.status ?? 'unknown'} for source URL`)
   }
   const declaredLength = Number(res.headers.get('content-length') || 0)
-  if (declaredLength > MAX_SOURCE_VIDEO_BYTES) throw new Error('source video exceeds the 250 MB limit')
+  if (declaredLength > maxBytes) throw new Error('source video exceeds the configured download limit')
 
   const nodeReadable = Readable.fromWeb(res.body as unknown as import('stream/web').ReadableStream)
   const ws = createWriteStream(destPath, { flags: 'wx' })
@@ -297,8 +299,8 @@ async function downloadTo(url: string, destPath: string): Promise<number> {
   const limiter = new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       downloaded += chunk.length
-      if (downloaded > MAX_SOURCE_VIDEO_BYTES) {
-        callback(new Error('source video exceeded the 250 MB download limit'))
+      if (downloaded > maxBytes) {
+        callback(new Error('source video exceeded the configured download limit'))
         return
       }
       callback(null, chunk)
@@ -432,6 +434,7 @@ export async function mergeVideos(opts: MergeOptions): Promise<MergeResult> {
   await mkdir(jobDir, { recursive: true })
 
   const tempFiles: string[] = []
+  let totalDownloaded = 0
   try {
     // 1. Download all
     for (let i = 0; i < urls.length; i++) {
@@ -442,7 +445,10 @@ export async function mergeVideos(opts: MergeOptions): Promise<MergeResult> {
       })
       const ext = guessExt(urls[i])
       const dest = join(jobDir, `src-${String(i + 1).padStart(3, '0')}.${ext}`)
-      await downloadTo(urls[i], dest)
+      const remainingBytes = MAX_TOTAL_SOURCE_BYTES - totalDownloaded
+      if (remainingBytes <= 0) throw new Error('combined source videos exceed the 1 GB total limit')
+      const downloadedBytes = await downloadTo(urls[i], dest, Math.min(MAX_SOURCE_VIDEO_BYTES, remainingBytes))
+      totalDownloaded += downloadedBytes
       tempFiles.push(dest)
     }
 
