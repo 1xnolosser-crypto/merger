@@ -25,17 +25,17 @@ $publisher = Join-Path $ProjectRoot "scripts\publish_social.py"
 if (-not (Test-Path -LiteralPath $publisher)) { throw "Social publisher is missing: $publisher" }
 
 # This is a local credential-presence check only; it does not upload or publish.
-& $python.Source $publisher check --page-id "1574613545729181"
+& $python.Source $publisher check --platforms youtube
 if ($LASTEXITCODE -ne 0) {
-  throw "Local social credentials are not configured. Complete the one-time YouTube and Facebook authorization before registering the daily task."
+  throw "YouTube credentials are not configured. Complete YouTube authorization before registering the daily task."
 }
 $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$runner`" -ProjectRoot `"$ProjectRoot`" -PythonExe `"$($python.Source)`""
 $trigger = New-ScheduledTaskTrigger -Daily -At ([DateTime]::ParseExact($DailyTime, "HH:mm", [Globalization.CultureInfo]::InvariantCulture))
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -ExecutionTimeLimit (New-TimeSpan -Hours 3) -MultipleInstances IgnoreNew
 $principal = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName "VYROX Daily Video Production" -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description "Creates a VYROX short locally, then schedules it directly from the local MP4 to YouTube Shorts and Facebook Reels through official APIs. No ImageKit dependency." -Force | Out-Null
+Register-ScheduledTask -TaskName "VYROX Daily Video Production" -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Description "Creates a VYROX short locally, then schedules it directly from the local MP4 to YouTube Shorts through the official API. Facebook is separate and disabled in this workflow." -Force | Out-Null
 Write-Host "Scheduled task installed for every day at $DailyTime (local Windows time)." -ForegroundColor Green
 Write-Host "Python: $($python.Source)"
 Write-Host "The Windows account must be signed in and the PC awake/online. Sleep/hibernation and network/service outages can delay or fail a run."
-Write-Host "Task Scheduler runs local production and direct official-API scheduling from the local MP4. ImageKit is not used."
+Write-Host "Task Scheduler runs local production and YouTube-only official-API scheduling from the local MP4. Facebook is not required."
 Write-Host "Run once now with: Start-ScheduledTask -TaskName 'VYROX Daily Video Production'"
