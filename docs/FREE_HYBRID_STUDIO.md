@@ -1,6 +1,8 @@
-# Autonomous AI Video Studio — Free Hybrid Worker
+# Archived prototype — Free Hybrid Studio Worker
 
-This branch adds the first safe local-rendering stage to Merger. It deliberately does **not** call KIE, Agnes, OpenRouter, or any paid generation API.
+> This document describes an experimental rendering prototype, not the active VYROX daily Shorts/Reels pipeline. The active production path is documented in [free-video-studio-ar.md](free-video-studio-ar.md). Do not install or start this prototype as part of the daily workflow unless it is separately requested.
+
+This branch adds the first safe local-rendering stage to Merger. It deliberately does **not** call any paid generation API.
 
 ## What is implemented
 
