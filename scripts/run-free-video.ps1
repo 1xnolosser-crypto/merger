@@ -19,7 +19,7 @@ $env:PYTHONUTF8 = "1"
 $projectScripts = $PSScriptRoot
 $actualRunner = Join-Path $projectScripts "run-free-video.actual.ps1"
 $tempRunner = $actualRunner + ".download"
-$runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/feat/vyrox-direct-local-scheduling/scripts/run-free-video-worker.ps1"
+$runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/fix/vyrox-security-youtube-only-and-quality/scripts/run-free-video-worker.ps1"
 $projectRoot = Split-Path -Parent $projectScripts
 if (-not $PythonExe -or -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
     throw "A verified Python 3.12 executable path must be supplied."
