@@ -4,7 +4,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("vyrox_publish_social_safety", ROOT / "scripts" / "publish_social.py")
@@ -31,8 +31,8 @@ class PublicationSafetyTests(unittest.TestCase):
                 publisher.read_state(path)
 
     def test_youtube_only_check_does_not_require_facebook_token_or_page_id(self) -> None:
-        with patch.object(publisher.YOUTUBE_CLIENT, "is_file", return_value=True), patch.object(
-            publisher.YOUTUBE_TOKEN, "is_file", return_value=True
+        with patch.object(publisher, "YOUTUBE_CLIENT", Mock(is_file=Mock(return_value=True))), patch.object(
+            publisher, "YOUTUBE_TOKEN", Mock(is_file=Mock(return_value=True))
         ), patch.object(publisher, "facebook_token", side_effect=AssertionError("Facebook must not be checked")):
             publisher.check_credentials("not-a-facebook-page", ["youtube"])
 
