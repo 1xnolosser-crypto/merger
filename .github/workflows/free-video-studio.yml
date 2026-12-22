@@ -40,6 +40,22 @@ jobs:
       - name: Run free-studio unit tests
         run: python -m unittest discover -s tests -p "test_*.py" -v
 
+  web-typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Generate Prisma client
+        run: bun run db:generate
+      - name: TypeScript validation
+        run: bunx tsc --noEmit
+
   windows-powershell-validation:
     runs-on: windows-2022
     steps:
