@@ -273,6 +273,7 @@ def publish_youtube(package: dict[str, Any], video_path: Path, publish_at: datet
         "scheduled": False,
         "success": False,
         "uploaded": True,
+        "uploadAttemptStarted": True,
         "uploadId": video_id,
         "url": "https://www.youtube.com/shorts/" + video_id,
         "uploadReturnedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -565,13 +566,29 @@ def main() -> int:
                                 )
                             print("YOUTUBE_PREVIOUS_UPLOAD_FOUND: reconciling " + existing_id)
                             url = reconcile_youtube_upload(package_path, existing_id, args.publish_at)
+                        elif previous.get("uploadAttemptStarted"):
+                            raise PublishError(
+                                "A previous YouTube upload attempt has no saved video ID. "
+                                "Automatic retry is blocked to prevent a duplicate upload; reconcile manually first."
+                            )
                         else:
+                            state["platforms"]["youtube"] = {
+                                "scheduled": False,
+                                "success": False,
+                                "uploadAttemptStarted": True,
+                                "attemptStartedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                "scheduledAtRequested": publish_at.isoformat(),
+                            }
+                            write_state(state_file, state)
                             url = publish_youtube(package, video_path, publish_at, package_path)
                     else:
                         url = publish_facebook(package, video_path, args.page_id, publish_at)
                 except Exception as exc:
                     message = str(exc).strip() or exc.__class__.__name__
                     platform_errors[platform] = message
+                    # Reload the durable state: the uploader may have saved a video ID
+                    # after the API accepted the upload but before processing failed.
+                    state = read_state(state_file)
                     failure_state = dict(state["platforms"].get(platform, {}))
                     failure_state.update({
                         "scheduled": False,
