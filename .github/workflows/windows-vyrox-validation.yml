@@ -5,10 +5,14 @@ on:
     branches:
       - feat/free-hybrid-video-studio
       - feat/vyrox-direct-local-scheduling
+      - fix/vyrox-ci-triggers-and-validation
+      - fix/vyrox-security-youtube-only-and-quality
   push:
     branches:
       - fix/vyrox-safe-daily
       - feat/vyrox-direct-local-scheduling
+      - fix/vyrox-ci-triggers-and-validation
+      - fix/vyrox-security-youtube-only-and-quality
   workflow_dispatch:
 
 permissions:
@@ -26,7 +30,8 @@ jobs:
           $paths = @(
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video.ps1"),
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video-worker.ps1"),
-            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1")
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1"),
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/install-daily-vyrox-task.ps1")
           )
           foreach ($path in $paths) {
             if (-not (Test-Path -LiteralPath $path)) {
