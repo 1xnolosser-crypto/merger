@@ -6,6 +6,7 @@
 // self-contained.
 
 import { createServer } from 'http'
+import { timingSafeEqual } from 'crypto'
 import { Server } from 'socket.io'
 import { createClient } from '@libsql/client'
 
@@ -38,8 +39,48 @@ const httpServer = createServer((req, res) => {
 
 const io = new Server(httpServer, {
   path: '/',
-  cors: { origin: '*', methods: ['GET', 'POST'] },
+  cors: {
+    origin: process.env.WS_ALLOWED_ORIGIN?.split(',').map((value) => value.trim()).filter(Boolean) ?? true,
+    methods: ['GET', 'POST'],
+    credentials: true,
+  },
   transports: ['websocket', 'polling'],
+})
+
+function isAuthorizedSocket(headers: Record<string, string | string[] | undefined>): boolean {
+  const expected = process.env.STUDIO_WORKER_TOKEN
+  if (!expected || expected.length < 32) return false
+
+  const authHeader = headers.authorization
+  let supplied = typeof authHeader === 'string' && authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7)
+    : ''
+  if (!supplied && typeof headers.cookie === 'string') {
+    for (const part of headers.cookie.split(';')) {
+      const [name, ...valueParts] = part.trim().split('=')
+      if (name !== 'vyrox_session') continue
+      try {
+        supplied = decodeURIComponent(valueParts.join('='))
+      } catch {
+        return false
+      }
+      break
+    }
+  }
+  if (!supplied || supplied.length !== expected.length) return false
+  try {
+    return timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))
+  } catch {
+    return false
+  }
+}
+
+io.use((socket, next) => {
+  if (!isAuthorizedSocket(socket.handshake.headers)) {
+    next(new Error('Unauthorized'))
+    return
+  }
+  next()
 })
 
 const subscriptions = new Map<string, Subscription>() // socketId -> subscription
