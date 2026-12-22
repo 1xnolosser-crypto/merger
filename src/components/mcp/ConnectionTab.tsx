@@ -154,7 +154,7 @@ print(result.final_output)`,
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
             اختر عميل MCP الذي تستخدمه. كل بطاقة تحتوي على مقتطف مع ترويسة المصادقة.
-            استبدل <STUDIO_WORKER_TOKEN> برمزك في إعداد محلي خاص، ولا تحفظ الرمز في المستودع.
+            استبدل &lt;STUDIO_WORKER_TOKEN&gt; برمزك في إعداد محلي خاص، ولا تحفظ الرمز في المستودع.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             {configs.map((c) => {
