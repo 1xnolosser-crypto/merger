@@ -36,7 +36,8 @@ jobs:
           $paths = @(
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1"),
             (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video.ps1"),
-            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video-worker.ps1")
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-free-video-worker.ps1"),
+            (Join-Path $env:GITHUB_WORKSPACE "scripts/run-daily-vyrox.ps1")
           )
           foreach ($path in $paths) {
             if (-not (Test-Path -LiteralPath $path)) {
