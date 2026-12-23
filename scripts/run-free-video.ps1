@@ -21,6 +21,23 @@ $actualRunner = Join-Path $projectScripts "run-free-video.actual.ps1"
 $tempRunner = $actualRunner + ".download"
 $workerCommit = "a272b2b6d705f0f8ecf082f8fc8bf24e11cb5ed0"
 $workerVersion = "2026-12-23-1"
+$expectedWorkerBlobSha = "f578d2da6a9028d61becfc0d7a5b90d6dd69e327"
+
+function Get-GitBlobSha1 {
+    param([Parameter(Mandatory = $true)][byte[]]$Bytes)
+    $header = [Text.Encoding]::ASCII.GetBytes("blob " + $Bytes.Length + [char]0)
+    $payload = New-Object byte[] ($header.Length + $Bytes.Length)
+    [Array]::Copy($header, 0, $payload, 0, $header.Length)
+    [Array]::Copy($Bytes, 0, $payload, $header.Length, $Bytes.Length)
+    $sha1 = [Security.Cryptography.SHA1]::Create()
+    try {
+        $hash = $sha1.ComputeHash($payload)
+        return ([BitConverter]::ToString($hash)).Replace("-", "").ToLowerInvariant()
+    }
+    finally {
+        $sha1.Dispose()
+    }
+}
 $runnerUrl = "https://raw.githubusercontent.com/1xnolosser-crypto/merger/$workerCommit/scripts/run-free-video-worker.ps1"
 $projectRoot = Split-Path -Parent $projectScripts
 if (-not $PythonExe -or -not (Test-Path -LiteralPath $PythonExe -PathType Leaf)) {
@@ -40,8 +57,16 @@ $TopicHistoryPath = [IO.Path]::GetFullPath($TopicHistoryPath)
 try {
     $workerNeedsInstall = -not (Test-Path -LiteralPath $actualRunner -PathType Leaf)
     if (-not $workerNeedsInstall) {
-        $installedText = Get-Content -LiteralPath $actualRunner -Raw -Encoding UTF8
-        $workerNeedsInstall = $installedText -notmatch ("(?m)^# VYROX_PINNED_WORKER_VERSION: " + [regex]::Escape($workerVersion) + "$")
+        $installedBytes = [IO.File]::ReadAllBytes($actualRunner)
+        $installedSha = Get-GitBlobSha1 -Bytes $installedBytes
+        $installedText = (New-Object System.Text.UTF8Encoding($false, $true)).GetString($installedBytes)
+        $workerNeedsInstall = ($installedSha -ne $expectedWorkerBlobSha) -or
+            ($installedText -notmatch ("(?m)^# VYROX_PINNED_WORKER_VERSION: " + [regex]::Escape($workerVersion) + "$"))
+        if (-not $workerNeedsInstall) {
+            Write-Host ("PINNED_WORKER_SHA_CONFIRMED: " + $installedSha)
+        } else {
+            Write-Warning ("Installed worker failed pinned SHA/version validation; it will be replaced only after download validation. Detected SHA: " + $installedSha)
+        }
     }
     if ($workerNeedsInstall) {
         Write-Host "Installing the reviewed, commit-pinned VYROX worker..."
@@ -50,6 +75,11 @@ try {
             throw "Pinned worker download failed size validation. Existing worker was preserved."
         }
         $bytes = [IO.File]::ReadAllBytes($tempRunner)
+        $downloadedSha = Get-GitBlobSha1 -Bytes $bytes
+        if ($downloadedSha -ne $expectedWorkerBlobSha) {
+            throw ("Pinned worker Git blob SHA mismatch. Expected: " + $expectedWorkerBlobSha + "; detected: " + $downloadedSha + ". Existing worker was preserved.")
+        }
+        Write-Host ("PINNED_WORKER_DOWNLOAD_SHA_CONFIRMED: " + $downloadedSha)
         $strictUtf8 = New-Object System.Text.UTF8Encoding($false, $true)
         $runnerText = $strictUtf8.GetString($bytes)
         if ($runnerText -match '[^\x00-\x7F]') { throw "Worker source is not ASCII-only." }
