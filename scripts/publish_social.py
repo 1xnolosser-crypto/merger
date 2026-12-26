@@ -65,6 +65,39 @@ def _facebook_graph_get(path: str, params: dict[str, str], timeout: int = 45) ->
     return payload
 
 
+
+def _verify_meta_app_identity(app_id: str, app_secret: str, user_token: str) -> None:
+    """Reject an App ID/secret/token combination that does not identify one Meta app."""
+    if not app_id or not app_id.isdigit():
+        raise PublishError("Meta App ID must contain digits only.")
+    if not app_secret or not user_token:
+        raise PublishError("Meta App Secret and USER token are required.")
+
+    payload = _facebook_graph_get(
+        "debug_token",
+        {
+            "input_token": user_token,
+            "access_token": f"{app_id}|{app_secret}",
+        },
+        timeout=30,
+    )
+    data = payload.get("data") or {}
+    if data.get("is_valid") is not True:
+        raise PublishError(
+            "META_USER_TOKEN_INVALID: Meta rejected the supplied USER token. "
+            "No stored credentials were changed."
+        )
+
+    actual_app_id = str(data.get("app_id") or "")
+    if actual_app_id != app_id:
+        raise PublishError(
+            "APP_ID_MISMATCH: The USER token belongs to a different Meta app. "
+            "Check that Graph API Explorer and the entered App ID use the same app. "
+            "No stored credentials were changed."
+        )
+
+
+
 def _validate_page_token(page_id: str, token: str) -> str:
     if not token or any(ch.isspace() for ch in token):
         raise PublishError("Facebook Page token is empty or malformed.")
@@ -145,6 +178,10 @@ def configure_facebook(page_id: str) -> None:
     if not app_id or not app_secret or not short_token:
         raise PublishError("App ID, App Secret, and user token are required; nothing was changed.")
 
+    # Confirm the App ID, App Secret and Explorer USER token belong to the same Meta app.
+    _verify_meta_app_identity(app_id, app_secret, short_token)
+    print("META_APP_ID_AND_USER_TOKEN_MATCH_CONFIRMED")
+
     # Exchange and validate everything before touching the existing Windows credentials.
     long_user_token, expires_at = _exchange_user_token(app_id, app_secret, short_token)
     page_token = _page_token_from_user(page_id, long_user_token)
@@ -174,6 +211,9 @@ def refresh_facebook_token(page_id: str, force: bool = False) -> None:
         print("FACEBOOK_USER_TOKEN_RENEWAL_NOT_DUE")
         validate_facebook_token(page_id, allow_renewal=False)
         return
+
+    # Verify stored App ID/secret against the saved USER token before renewal.
+    _verify_meta_app_identity(app_id, app_secret, user_token)
 
     # Exchange the stored long-lived USER token, derive a fresh Page token, and validate
     # the Page before replacing anything. If any step fails, the existing credentials remain.
