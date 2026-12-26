@@ -41,47 +41,149 @@ def load_keyring():
         raise PublishError("Missing keyring package. Run setup-social-publishing.ps1 first.") from None
 
 
-def configure_facebook(page_id: str) -> None:
-    import getpass
+def _facebook_graph_get(path: str, params: dict[str, str], timeout: int = 45) -> dict[str, Any]:
     try:
         import requests
     except ImportError:
         raise PublishError("requests package is missing. Run setup-social-publishing.ps1.") from None
+    response = requests.get(
+        f"https://graph.facebook.com/{GRAPH_VERSION}/{path}",
+        params=params,
+        headers={"Accept": "application/json", "User-Agent": "VYROX-Social-Publisher/1.0"},
+        timeout=timeout,
+    )
+    try:
+        payload = response.json()
+    except Exception:
+        raise PublishError(f"Meta Graph API returned non-JSON HTTP {response.status_code}.") from None
+    if not response.ok:
+        error = payload.get("error") or {}
+        raise PublishError(
+            f"Meta Graph API request failed (HTTP {response.status_code}, "
+            f"code {error.get('code', 'unknown')}): {str(error.get('message') or 'request rejected')[:300]}"
+        )
+    return payload
+
+
+def _validate_page_token(page_id: str, token: str) -> str:
+    if not token or any(ch.isspace() for ch in token):
+        raise PublishError("Facebook Page token is empty or malformed.")
+    payload = _facebook_graph_get(
+        page_id, {"fields": "id,name", "access_token": token}, timeout=30
+    )
+    if str(payload.get("id") or "") != str(page_id):
+        raise PublishError("Facebook returned a different Page ID; credential update was stopped.")
+    return str(payload.get("name") or page_id)
+
+
+def _store_facebook_credentials(
+    page_id: str, page_token: str, user_token: str, expires_at: str,
+    app_id: str | None = None, app_secret: str | None = None,
+) -> None:
     keyring = load_keyring()
-    print("Create/select your Meta app, then use Graph API Explorer to generate a USER token with:")
-    print("pages_show_list, pages_read_engagement, pages_manage_posts")
-    app_id = getpass.getpass("Meta App ID (input hidden): ").strip()
-    app_secret = getpass.getpass("Meta App Secret (input hidden): ").strip()
-    short_token = getpass.getpass("Short-lived USER access token (input hidden): ").strip()
-    if not app_id or not app_secret or not short_token:
-        raise PublishError("App ID, App Secret, and user token are all required; nothing was saved.")
-    exchange = requests.get(
-        f"https://graph.facebook.com/{GRAPH_VERSION}/oauth/access_token",
-        params={"grant_type": "fb_exchange_token", "client_id": app_id,
-                "client_secret": app_secret, "fb_exchange_token": short_token},
+    # Keep the last known working values as a rollback point before replacement.
+    old_page = keyring.get_password(KEYRING_SERVICE, PAGE_TOKEN_USER)
+    old_user = keyring.get_password(KEYRING_SERVICE, "facebook-long-lived-user-token")
+    if old_page:
+        keyring.set_password(KEYRING_SERVICE, "facebook-page-access-token-backup", old_page)
+    if old_user:
+        keyring.set_password(KEYRING_SERVICE, "facebook-long-lived-user-token-backup", old_user)
+    if app_id:
+        keyring.set_password(KEYRING_SERVICE, "facebook-meta-app-id", app_id)
+    if app_secret:
+        keyring.set_password(KEYRING_SERVICE, "facebook-meta-app-secret", app_secret)
+    keyring.set_password(KEYRING_SERVICE, "facebook-long-lived-user-token", user_token)
+    keyring.set_password(KEYRING_SERVICE, "facebook-user-token-expires-at", expires_at)
+    keyring.set_password(KEYRING_SERVICE, PAGE_TOKEN_USER, page_token)
+
+
+def _exchange_user_token(app_id: str, app_secret: str, user_token: str) -> tuple[str, str]:
+    payload = _facebook_graph_get(
+        "oauth/access_token",
+        {
+            "grant_type": "fb_exchange_token",
+            "client_id": app_id,
+            "client_secret": app_secret,
+            "fb_exchange_token": user_token,
+        },
         timeout=45,
     )
-    if not exchange.ok:
-        raise PublishError(f"Meta token exchange failed HTTP {exchange.status_code}: {exchange.text[:900]}")
-    long_token = str(exchange.json().get("access_token") or "")
-    if not long_token:
-        raise PublishError("Meta did not return a long-lived user access token.")
-    pages = requests.get(
-        f"https://graph.facebook.com/{GRAPH_VERSION}/me/accounts",
-        params={"fields": "id,name,access_token", "access_token": long_token},
+    token = str(payload.get("access_token") or "")
+    if not token:
+        raise PublishError("Meta did not return a renewed long-lived USER token.")
+    expires_in = int(payload.get("expires_in") or 0)
+    if expires_in <= 0:
+        raise PublishError("Meta did not return a usable expiry for the renewed USER token.")
+    expires_at = str(int(time.time()) + expires_in)
+    return token, expires_at
+
+
+def _page_token_from_user(page_id: str, user_token: str) -> str:
+    payload = _facebook_graph_get(
+        "me/accounts",
+        {"fields": "id,name,access_token", "access_token": user_token},
         timeout=45,
     )
-    if not pages.ok:
-        raise PublishError(f"Could not retrieve Page access tokens HTTP {pages.status_code}: {pages.text[:900]}")
-    matches = [p for p in pages.json().get("data", []) if str(p.get("id")) == str(page_id)]
+    matches = [
+        item for item in payload.get("data", [])
+        if str(item.get("id") or "") == str(page_id)
+    ]
     if not matches or not matches[0].get("access_token"):
         raise PublishError(
-            f"Page {page_id} was not returned. Ensure this user manages the Page and granted "
-            "pages_show_list, pages_read_engagement, and pages_manage_posts."
+            f"Meta did not return Page {page_id}. Confirm that the authorized user manages "
+            "the Page and granted pages_show_list, pages_read_engagement, and pages_manage_posts."
         )
-    page_token = str(matches[0]["access_token"])
-    keyring.set_password(KEYRING_SERVICE, PAGE_TOKEN_USER, page_token)
-    print("FACEBOOK_LONG_LIVED_PAGE_TOKEN_SAVED_TO_WINDOWS_CREDENTIAL_MANAGER")
+    return str(matches[0]["access_token"])
+
+
+def configure_facebook(page_id: str) -> None:
+    import getpass
+    print("Use a Meta Graph API Explorer USER token with pages_show_list, pages_read_engagement, and pages_manage_posts.")
+    app_id = getpass.getpass("Meta App ID (input hidden): ").strip()
+    app_secret = getpass.getpass("Meta App Secret (input hidden): ").strip()
+    short_token = getpass.getpass("Graph API Explorer USER access token (input hidden): ").strip()
+    if not app_id or not app_secret or not short_token:
+        raise PublishError("App ID, App Secret, and user token are required; nothing was changed.")
+
+    # Exchange and validate everything before touching the existing Windows credentials.
+    long_user_token, expires_at = _exchange_user_token(app_id, app_secret, short_token)
+    page_token = _page_token_from_user(page_id, long_user_token)
+    page_name = _validate_page_token(page_id, page_token)
+    _store_facebook_credentials(page_id, page_token, long_user_token, expires_at, app_id, app_secret)
+    print("FACEBOOK_CREDENTIALS_UPDATED_AND_PAGE_TOKEN_VALIDATED")
+    print("FACEBOOK_PAGE: " + page_name)
+    print("FACEBOOK_USER_TOKEN_EXPIRY_UTC: " + datetime.fromtimestamp(int(expires_at), timezone.utc).isoformat())
+
+
+def refresh_facebook_token(page_id: str, force: bool = False) -> None:
+    keyring = load_keyring()
+    app_id = keyring.get_password(KEYRING_SERVICE, "facebook-meta-app-id")
+    app_secret = keyring.get_password(KEYRING_SERVICE, "facebook-meta-app-secret")
+    user_token = keyring.get_password(KEYRING_SERVICE, "facebook-long-lived-user-token")
+    expiry_raw = keyring.get_password(KEYRING_SERVICE, "facebook-user-token-expires-at")
+    if not app_id or not app_secret or not user_token or not expiry_raw:
+        raise PublishError(
+            "Facebook auto-renewal is not configured yet. Run configure-facebook once to securely save "
+            "the Meta app credentials and long-lived USER token."
+        )
+    try:
+        expires_at = int(expiry_raw)
+    except ValueError:
+        raise PublishError("Saved Facebook token-expiry metadata is invalid; reauthorization is required.") from None
+    if not force and expires_at > int(time.time()) + 7 * 24 * 60 * 60:
+        print("FACEBOOK_USER_TOKEN_RENEWAL_NOT_DUE")
+        validate_facebook_token(page_id, allow_renewal=False)
+        return
+
+    # Exchange the stored long-lived USER token, derive a fresh Page token, and validate
+    # the Page before replacing anything. If any step fails, the existing credentials remain.
+    renewed_user, renewed_expiry = _exchange_user_token(app_id, app_secret, user_token)
+    new_page_token = _page_token_from_user(page_id, renewed_user)
+    page_name = _validate_page_token(page_id, new_page_token)
+    _store_facebook_credentials(page_id, new_page_token, renewed_user, renewed_expiry)
+    print("FACEBOOK_TOKEN_REFRESHED_AND_PAGE_VALIDATED")
+    print("FACEBOOK_PAGE: " + page_name)
+    print("FACEBOOK_USER_TOKEN_EXPIRY_UTC: " + datetime.fromtimestamp(int(renewed_expiry), timezone.utc).isoformat())
 
 
 def facebook_token() -> str:
@@ -91,30 +193,22 @@ def facebook_token() -> str:
     return str(token).strip()
 
 
-def validate_facebook_token(page_id: str) -> None:
-    try:
-        import requests
-    except ImportError:
-        raise PublishError("requests package is missing. Run setup-social-publishing.ps1.") from None
+def validate_facebook_token(page_id: str, allow_renewal: bool = True) -> None:
     token = facebook_token()
-    if not token or any(ch.isspace() for ch in token):
-        raise PublishError("Stored Facebook Page token is empty or contains whitespace; reconfigure it locally.")
-    response = requests.get(
-        f"https://graph.facebook.com/{GRAPH_VERSION}/{page_id}",
-        params={"fields": "id,name", "access_token": token},
-        headers={"Accept": "application/json", "User-Agent": "VYROX-Social-Publisher/1.0"},
-        timeout=30,
-    )
     try:
-        payload = response.json()
-    except Exception:
-        raise PublishError(f"Facebook token validation returned non-JSON HTTP {response.status_code}.") from None
-    if not response.ok or str(payload.get("id") or "") != str(page_id):
-        error = payload.get("error") or {}
-        code = error.get("code", "unknown")
-        message = str(error.get("message") or "Page token validation failed.")
-        raise PublishError(f"Facebook Page token invalid or unauthorized (HTTP {response.status_code}, code {code}): {message}")
-    print("FACEBOOK_PAGE_TOKEN_VALID: " + str(payload.get("name") or page_id))
+        page_name = _validate_page_token(page_id, token)
+    except PublishError as original:
+        if not allow_renewal:
+            raise
+        keyring = load_keyring()
+        if not keyring.get_password(KEYRING_SERVICE, "facebook-long-lived-user-token"):
+            raise original
+        # One controlled recovery attempt for a stale Page token; never loops.
+        print("FACEBOOK_PAGE_TOKEN_RENEWAL_ATTEMPTED")
+        refresh_facebook_token(page_id, force=True)
+        token = facebook_token()
+        page_name = _validate_page_token(page_id, token)
+    print("FACEBOOK_PAGE_TOKEN_VALID: " + page_name)
 
 
 def authorize_youtube() -> None:
@@ -510,6 +604,8 @@ def main() -> int:
     fb.add_argument("--page-id", default="1574613545729181")
     fb_validate = sub.add_parser("validate-facebook", help="Validate the stored Page token without uploading.")
     fb_validate.add_argument("--page-id", default="1574613545729181")
+    fb_refresh = sub.add_parser("refresh-facebook", help="Renew the saved long-lived USER token and derive a fresh Page token.")
+    fb_refresh.add_argument("--page-id", default="1574613545729181")
     check = sub.add_parser("check", help="Check that selected platform credentials are present.")
     check.add_argument("--page-id", default="1574613545729181")
     check.add_argument("--platforms", default="youtube,facebook")
@@ -531,6 +627,8 @@ def main() -> int:
             configure_facebook(args.page_id)
         elif args.command == "validate-facebook":
             validate_facebook_token(args.page_id)
+        elif args.command == "refresh-facebook":
+            refresh_facebook_token(args.page_id, force=True)
         elif args.command == "check":
             check_credentials(args.page_id, args.platforms)
         elif args.command == "reconcile-youtube":
