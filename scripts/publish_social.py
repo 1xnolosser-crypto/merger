@@ -186,15 +186,28 @@ def refresh_facebook_token(page_id: str, force: bool = False) -> None:
     print("FACEBOOK_USER_TOKEN_EXPIRY_UTC: " + datetime.fromtimestamp(int(renewed_expiry), timezone.utc).isoformat())
 
 
-def facebook_token() -> str:
-    token = load_keyring().get_password(KEYRING_SERVICE, PAGE_TOKEN_USER)
+def facebook_token(page_id: str = "1574613545729181") -> str:
+    keyring = load_keyring()
+    token = keyring.get_password(KEYRING_SERVICE, PAGE_TOKEN_USER)
     if not token:
         raise PublishError("Facebook Page token is not configured. Run configure-facebook from the local VYROX console.")
+    # Renew the saved long-lived USER token before expiry, then rotate the derived Page token.
+    expiry_raw = keyring.get_password(KEYRING_SERVICE, "facebook-user-token-expires-at")
+    if expiry_raw and keyring.get_password(KEYRING_SERVICE, "facebook-long-lived-user-token"):
+        try:
+            due = int(expiry_raw) <= int(time.time()) + 7 * 24 * 60 * 60
+        except ValueError:
+            raise PublishError("Saved Facebook token-expiry metadata is invalid; reauthorization is required.") from None
+        if due:
+            refresh_facebook_token(page_id, force=True)
+            token = keyring.get_password(KEYRING_SERVICE, PAGE_TOKEN_USER)
+            if not token:
+                raise PublishError("Facebook token renewal completed without a saved Page token.")
     return str(token).strip()
 
 
 def validate_facebook_token(page_id: str, allow_renewal: bool = True) -> None:
-    token = facebook_token()
+    token = facebook_token(page_id)
     try:
         page_name = _validate_page_token(page_id, token)
     except PublishError as original:
@@ -206,7 +219,7 @@ def validate_facebook_token(page_id: str, allow_renewal: bool = True) -> None:
         # One controlled recovery attempt for a stale Page token; never loops.
         print("FACEBOOK_PAGE_TOKEN_RENEWAL_ATTEMPTED")
         refresh_facebook_token(page_id, force=True)
-        token = facebook_token()
+        token = facebook_token(page_id)
         page_name = _validate_page_token(page_id, token)
     print("FACEBOOK_PAGE_TOKEN_VALID: " + page_name)
 
@@ -401,7 +414,7 @@ def publish_facebook(package: dict[str, Any], video_path: Path, page_id: str, pu
         import requests
     except ImportError:
         raise PublishError("requests package is missing. Run setup-social-publishing.ps1.") from None
-    token = facebook_token()
+    token = facebook_token(page_id)
     base = f"https://graph.facebook.com/{GRAPH_VERSION}/{page_id}/video_reels"
     api_headers = {"Accept": "application/json", "User-Agent": "VYROX-Social-Publisher/1.0"}
     start = requests.post(
