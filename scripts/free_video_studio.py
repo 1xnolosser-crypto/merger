@@ -342,7 +342,7 @@ def ass_time(seconds: float) -> str:
 
 
 def write_ass(path: Path, width: int, height: int, caption: str, duration: float) -> None:
-    font_size = 32 if height > width else 30
+    font_size = 46 if height > width else 38
     content = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {width}
