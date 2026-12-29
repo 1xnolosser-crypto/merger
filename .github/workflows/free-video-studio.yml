@@ -6,9 +6,11 @@ on:
       - feat/free-offline-video-pipeline
       - feat/free-hybrid-video-studio
       - fix/vyrox-safe-daily
+      - feat/vyrox-direct-local-scheduling
   pull_request:
     branches:
       - feat/free-hybrid-video-studio
+      - feat/vyrox-direct-local-scheduling
 
 permissions:
   contents: read
@@ -26,7 +28,7 @@ jobs:
           python-version: "3.12"
 
       - name: Compile Python scripts
-        run: python -m py_compile scripts/free_video_studio.py scripts/topic_seo_planner.py scripts/publish_social.py tests/test_free_video_studio.py tests/test_topic_seo_planner.py
+        run: python -m py_compile scripts/free_video_studio.py scripts/topic_seo_planner.py scripts/publish_social.py tests/test_free_video_studio.py tests/test_topic_seo_planner.py tests/test_facebook_readonly_validation.py
 
       - name: Validate sample video specification
         run: python -m json.tool examples/free-video-project.json > /dev/null
