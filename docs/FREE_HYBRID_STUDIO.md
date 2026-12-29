@@ -9,14 +9,14 @@ This branch adds the first safe local-rendering stage to Merger. It deliberately
 - A protected studio job queue backed by the existing Turso \`Task\` table (no schema migration required).
 - Authenticated worker claim, progress, and completion endpoints.
 - A Windows PowerShell worker that renders scene cards or supplied local images with FFmpeg.
-- Shorts (9:16) and long-form (16:9) output, 720p by default and optional 1080p.
+- Shorts (9:16) at 1080×1920 and long-form (16:9) at 1920×1080, encoded at 30 fps with Lanczos scaling, light sharpening, H.264 CRF 19, and normalized AAC audio.
 - Optional narration audio file muxed into the final MP4.
 - Finished MP4s remain on the Windows worker computer; the cloud stores only the local path/status.
 - Legacy paid image/video tasks are failed without polling KIE, even if they contain an old provider task ID.
 
 ## What is not implemented yet
 
-This is a rendering/assembly worker, not a full generative-video engine. It does not yet write scripts with an LLM, synthesize speech, generate images, animate characters, or publish to social networks. A scene without an \`imagePath\` is rendered as a clean text card on a dark background. To use visuals now, provide local image paths in the job payload. The next stages can add local Piper TTS and ComfyUI adapters without paid API calls.
+This is a rendering/assembly worker, not a full generative-video engine. It does not yet write scripts with an LLM, generate 3D scenes or characters, or publish to social networks. It can synthesize speech, use licensed video footage, and add camera motion to licensed still images. A scene without an \`imagePath\` is rendered as a clean text card on a dark background. To use visuals now, provide local image paths in the job payload. The next stages can add local Piper TTS and ComfyUI adapters without paid API calls.
 
 ## 1. Set a strong worker token in Vercel Preview
 
