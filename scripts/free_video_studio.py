@@ -386,7 +386,7 @@ def safe_name(title: str) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Create an Arabic video locally using reusable Commons images, Edge TTS, and FFmpeg.")
+    parser = argparse.ArgumentParser(description="Create a full-HD Arabic video locally using reusable Commons media, Edge TTS, and FFmpeg.")
     parser.add_argument("--spec", required=True, help="Path to a UTF-8 JSON video specification.")
     parser.add_argument("--output", default="media-output", help="Output directory (default: media-output).")
     parser.add_argument("--voice", default=VOICE_DEFAULT, help=f"Edge TTS voice (default: {VOICE_DEFAULT}).")
@@ -438,8 +438,9 @@ def main() -> int:
     format_name = str(spec.get("format") or "shorts").lower()
     if format_name not in {"shorts", "landscape"}:
         raise RuntimeError("format must be 'shorts' or 'landscape'.")
-    width, height = (720, 1280) if format_name == "shorts" else (1280, 720)
-    fps = 25
+    # Render a full-HD master by default; preserve 16:9 for landscape projects.
+    width, height = (1080, 1920) if format_name == "shorts" else (1920, 1080)
+    fps = 30
     credits: list[dict[str, str]] = []
     segments: list[Path] = []
 
@@ -480,13 +481,14 @@ def main() -> int:
         if media.get("media_type") == "video":
             # Preserve real source motion and only resize/crop/re-time the clip.
             base_vf = (
-                f"scale={width}:{height}:force_original_aspect_ratio=increase,"
-                f"crop={width}:{height},fps={fps}"
+                f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
+                f"crop={width}:{height},fps={fps},setsar=1,"
+                "unsharp=5:5:0.35:5:5:0.0"
             )
         else:
             # Stronger Ken Burns movement for the still-image fallback.
             base_vf = (
-                f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"scale={width}:{height}:force_original_aspect_ratio=increase:flags=lanczos,"
                 f"crop={width}:{height},"
                 f"zoompan=z='min(zoom+0.0012,1.16)':"
                 f"x='iw/2-(iw/zoom/2)+sin(on/42)*9':"
@@ -528,12 +530,12 @@ def main() -> int:
                 "-i", str(voice_path),
                 "-map", "0:v:0", "-map", "1:a:0",
                 "-vf", vf,
-                "-af", "apad=pad_dur=0.7",
+                "-af", "loudnorm=I=-16:TP=-1.5:LRA=11,apad=pad_dur=0.7",
                 "-t", f"{segment_duration:.3f}",
                 "-r", str(fps),
-                "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27",
+                "-c:v", "libx264", "-preset", "medium", "-crf", "19",
                 "-threads", "2", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "96k",
+                "-c:a", "aac", "-b:a", "160k",
                 "-movflags", "+faststart", str(segment_path),
             ],
             f"Rendering scene {index}",
